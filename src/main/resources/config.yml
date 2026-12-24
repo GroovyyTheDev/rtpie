@@ -1,0 +1,77 @@
+# RTPie works as it is: players can use /rtp right away.
+# After a change, use /rtpie reload. "/rtpie info <world>" shows what the settings work out to, and tries a search.
+
+# These apply everywhere.
+defaults:
+  shape: square          # square or circle
+  center: spawn          # spawn, border (centre of the world border), player, or { x: 0, z: 0 }
+  radius:
+    min: 250             # never closer to the centre than this
+    max: 5000            # the world border is respected too
+  y:
+    min: auto
+    max: auto
+  search: auto           # surface, cave, or auto: caves in the nether and the surface everywhere else
+  cooldown: 300          # seconds between two teleports
+  delay: 3               # seconds to stand still first
+  cost: 0                # needs Vault and an economy plugin
+  free-fall: 0           # arrive this many blocks up in the air and fall down unharmed. Not in caves
+  allowed-biomes: []     # only land in these, for example [plains, forest]
+  blocked-biomes: []     # never land in these, for example [desert, badlands]
+  commands: []           # run by the console afterwards, for example ["say %player% went to %x% %z%"]
+
+# Changes for one world. Write only what is different, everything else comes from the defaults.
+worlds:
+  world_nether:
+    radius:
+      max: 1500
+  world_the_end:
+    enabled: false       # /rtp would let players skip the stronghold. The rest is ready for when you turn it on
+    center: { x: 0, z: 0 }
+    radius:
+      min: 1500          # between the main island and here is nothing to stand on
+      max: 6000
+  # lobby:
+  #   redirect: world    # /rtp in the lobby leads to "world"
+
+# Changes for players with the permission rtpie.group.<name>. They win over the world.
+# If a player has several, the first one here is used.
+groups:
+  # vip:
+  #   cooldown: 30
+  #   delay: 0
+
+# When this is on, going to another world with "/rtp <world>" needs the permission rtpie.world.<world>.
+per-world-permission: false
+
+# How many safe spots to find in advance for every area, so /rtp does not have to search. 0 for none.
+ready-spots: 5
+
+# Never land in a claim or region of WorldGuard, GriefPrevention, HuskClaims or HuskTowns.
+avoid-claims: true
+
+# Blocks to never land on or in, on top of the dangerous ones that RTPie already knows.
+unsafe-blocks: []
+
+# For this many seconds after arriving, falling or being stuck in a block does no damage. Everything else still does.
+landing-protection: 5
+
+# What ends a teleport while the player is standing still for it.
+cancel-delay-on:
+  move: true
+  damage: true
+
+# Send players somewhere random when they join for the first time.
+first-join:
+  enabled: false
+  world: world
+
+# Send players somewhere random when they respawn after dying. Not possible on Folia.
+respawn:
+  enabled: false
+  respect-bed: true      # not those with a bed or respawn anchor
+
+# Any sound of the game or a resource pack. Empty for none.
+sounds:
+  countdown: block.note_block.hat
+  arrive: entity.enderman.teleport

@@ -1,0 +1,13 @@
+# Changelog
+
+## 1.0.0
+
+The first public release.
+
+- `/rtp` to a random safe place, in this world or another one
+- Safe spots found in advance, on the surface and in the caves of the nether
+- Settings for every world and every rank: area, heights, biomes, cooldown, delay, cost, free fall and commands
+- Never in a claim of WorldGuard, GriefPrevention, HuskClaims or HuskTowns
+- Random teleports for first joins and respawns
+- `/rtpie info` shows what the settings work out to and why places are turned down
+- PlaceholderAPI, Vault and Folia support

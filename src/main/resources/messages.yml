@@ -1,0 +1,33 @@
+# In MiniMessage: https://docs.papermc.io/adventure/minimessage/format. Old codes such as &7 and &#ff8800 work too.
+# Leave a message empty to not send it.
+
+prefix: "<#33ccff>RTPie <dark_gray>» <gray>"
+
+teleported: "Teleported to <white><x> <y> <z><gray> in <white><world><gray>."
+charged: "You paid <white><cost><gray>."
+delay-start: "Teleporting in <white><seconds> seconds<gray>. Don't move!"
+countdown: "<gray>Teleporting in <white><seconds>"
+still-searching: "Finding a safe place..."
+delay-cancelled-move: "<red>Teleport cancelled, you moved."
+delay-cancelled-damage: "<red>Teleport cancelled, you got hurt."
+
+failed: "<red>There was no safe place this time. Try again."
+cooldown: "<red>You can do that again in <white><time><red>."
+not-enough-money: "<red>You need <white><cost><red> for that."
+already-teleporting: "<red>You are already on your way."
+no-permission: "<red>You don't have permission to do that."
+no-world-permission: "<red>You don't have permission to go to <white><world><red>."
+world-disabled: "<red>There are no random teleports in <white><world><red>."
+unknown-world: "<red>There is no world called <white><world><red>."
+players-only: "<red>Only players can do that. To teleport someone else, use /rtpie send <player>."
+
+reloaded: "Reloaded. Anything odd in config.yml is listed in the console."
+reload-failed: "<red>Nothing was reloaded: a file has a mistake in it. The console says where."
+player-not-found: "<red>There is no player called <white><player><red> here."
+sent-player: "Sending <white><player><gray>."
+cooldown-reset: "<white><player><gray> can teleport again."
+
+# In the middle of the screen on arrival. Leave both empty for nothing.
+title:
+  title: "<gold>Teleported!"
+  subtitle: "<gray><x> <y> <z>"

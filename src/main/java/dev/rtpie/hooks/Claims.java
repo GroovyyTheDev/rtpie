@@ -1,0 +1,83 @@
+package dev.rtpie.hooks;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/**
+ * Asks the installed claim plugins whether a spot belongs to someone. Each check is in a class of its own, which Java
+ * only loads when it is used, so none of these plugins has to be there.
+ */
+public final class Claims {
+
+    private final Logger logger;
+    private final Map<String, Predicate<Location>> checks = new ConcurrentHashMap<>();
+
+    public Claims(Logger logger) {
+        this.logger = logger;
+    }
+
+    public void load() {
+        checks.clear();
+        add("WorldGuard", spot -> WorldGuardRegions.has(spot));
+        add("GriefPrevention", spot -> GriefPreventionClaims.has(spot));
+        add("HuskClaims", spot -> HuskClaims.has(spot));
+        add("HuskTowns", spot -> HuskTowns.has(spot));
+    }
+
+    private void add(String plugin, Predicate<Location> check) {
+        if (Bukkit.getPluginManager().isPluginEnabled(plugin)) checks.put(plugin, check);
+    }
+
+    /** The claim plugins that are being asked. */
+    public List<String> names() {
+        return checks.keySet().stream().sorted().toList();
+    }
+
+    public boolean isClaimed(Location spot) {
+        for (Map.Entry<String, Predicate<Location>> check : checks.entrySet()) {
+            try {
+                if (check.getValue().test(spot)) return true;
+            } catch (Exception | LinkageError e) {
+                // better no teleport than one into a claim
+                check.setValue(any -> true);
+                logger.log(Level.SEVERE, "Asking " + check.getKey() + " for claims failed, its version may not be supported. No teleports until"
+                        + " /rtpie reload. To teleport without looking at claims, set avoid-claims: false in config.yml.", e);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final class WorldGuardRegions {
+        static boolean has(Location spot) {
+            return com.sk89q.worldguard.WorldGuard.getInstance().getPlatform().getRegionContainer().createQuery()
+                    .getApplicableRegions(com.sk89q.worldedit.bukkit.BukkitAdapter.adapt(spot)).size() > 0;
+        }
+    }
+
+    private static final class GriefPreventionClaims {
+        static boolean has(Location spot) {
+            return me.ryanhamshire.GriefPrevention.GriefPrevention.instance.dataStore.getClaimAt(spot, true, null) != null;
+        }
+    }
+
+    private static final class HuskClaims {
+        static boolean has(Location spot) {
+            return net.william278.huskclaims.api.BukkitHuskClaimsAPI.getInstance()
+                    .getClaimAt(net.william278.huskclaims.BukkitHuskClaims.Adapter.adapt(spot)).isPresent();
+        }
+    }
+
+    private static final class HuskTowns {
+        static boolean has(Location spot) {
+            return net.william278.husktowns.api.BukkitHuskTownsAPI.getInstance().getClaimAt(spot).isPresent();
+        }
+    }
+}

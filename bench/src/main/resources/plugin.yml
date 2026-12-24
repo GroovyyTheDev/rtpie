@@ -1,0 +1,6 @@
+name: RTPieBench
+version: '1'
+main: dev.rtpie.bench.RTPieBench
+api-version: '1.21'
+description: Measures RTPie, writes the results to bench-results.json and stops the server
+depend: [RTPie, PlaceholderAPI]

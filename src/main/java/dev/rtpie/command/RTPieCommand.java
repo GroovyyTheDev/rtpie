@@ -1,0 +1,151 @@
+package dev.rtpie.command;
+
+import dev.rtpie.RTPiePlugin;
+import dev.rtpie.TimeFormat;
+import dev.rtpie.config.Rules;
+import dev.rtpie.config.SearchRules;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.World;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabExecutor;
+import org.bukkit.entity.Player;
+import org.bukkit.util.StringUtil;
+import org.jetbrains.annotations.NotNull;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/** {@code /rtpie send|info|reset|reload}, for admins and command blocks. */
+public final class RTPieCommand implements TabExecutor {
+
+    private final RTPiePlugin plugin;
+
+    public RTPieCommand(RTPiePlugin plugin) {
+        this.plugin = plugin;
+    }
+
+    @Override
+    public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
+        switch (args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT)) {
+            case "send" -> send(sender, args);
+            case "info" -> info(sender, args);
+            case "reset" -> reset(sender, args);
+            case "reload" -> plugin.messages().send(sender, plugin.reload() ? "reloaded" : "reload-failed");
+            default -> help(sender);
+        }
+        return true;
+    }
+
+    private void help(CommandSender sender) {
+        line(sender, "RTPie", plugin.getPluginMeta().getVersion());
+        line(sender, "/rtp [world]", "teleport to a random place");
+        line(sender, "/rtpie send <player> [world]", "teleport someone else, without delay, cooldown or cost");
+        line(sender, "/rtpie info [world]", "what the settings work out to, and a test search");
+        line(sender, "/rtpie reset <player>", "end someone's cooldown");
+        line(sender, "/rtpie reload", "read config.yml and messages.yml again");
+    }
+
+    private void send(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            help(sender);
+            return;
+        }
+        Player player = Bukkit.getPlayerExact(args[1]);
+        if (player == null) {
+            plugin.messages().send(sender, "player-not-found", "player", args[1]);
+            return;
+        }
+        String world = args.length > 2 ? args[2] : null;
+        if (world != null && Bukkit.getWorld(world) == null) {
+            plugin.messages().send(sender, "unknown-world", "world", world);
+            return;
+        }
+        player.getScheduler().execute(plugin, () -> plugin.teleports().request(player, world, true), null, 1);
+        plugin.messages().send(sender, "sent-player", "player", player.getName());
+    }
+
+    private void reset(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            help(sender);
+            return;
+        }
+        // only names the server knows: looking up others would ask Mojang and hold up the server
+        OfflinePlayer online = Bukkit.getPlayerExact(args[1]);
+        OfflinePlayer player = online != null ? online : Bukkit.getOfflinePlayerIfCached(args[1]);
+        if (player == null) {
+            plugin.messages().send(sender, "player-not-found", "player", args[1]);
+            return;
+        }
+        plugin.cooldowns().reset(player.getUniqueId());
+        plugin.messages().send(sender, "cooldown-reset", "player", args[1]);
+    }
+
+    private void info(CommandSender sender, String[] args) {
+        Player player = sender instanceof Player p ? p : null;
+        World asked = args.length > 1 ? Bukkit.getWorld(args[1]) : player != null ? player.getWorld() : Bukkit.getWorlds().getFirst();
+        World world = asked == null ? null : Bukkit.getWorld(plugin.config().destination(asked.getName()));
+        if (world == null) {
+            plugin.messages().send(sender, "unknown-world", "world", asked == null ? args[1] : plugin.config().destination(asked.getName()));
+            return;
+        }
+        Location at = player == null ? null : player.getLocation();
+        Rules rules = plugin.config().rules(world.getName(), player);
+        SearchRules search = rules.search();
+
+        line(sender, "World", asked.getName() + (asked.equals(world) ? "" : ", leads to " + world.getName())
+                + (plugin.config().isEnabled(asked.getName()) && plugin.config().isEnabled(world.getName()) ? "" : " (turned off)"));
+        line(sender, "Area", plugin.finder().describeArea(world, search, at));
+        if (!search.allowedBiomes().isEmpty()) line(sender, "Only in", names(search.allowedBiomes()));
+        if (!search.blockedBiomes().isEmpty()) line(sender, "Never in", names(search.blockedBiomes()));
+        line(sender, "Players", "wait " + rules.delay() + "s, again after " + TimeFormat.format(rules.cooldown() * 1000L)
+                + (rules.cost() > 0 ? ", pay " + rules.cost() + (plugin.money() == null ? " (free: there is no economy)" : "") : "")
+                + (rules.freeFall() > 0 ? ", fall " + rules.freeFall() + " blocks" : ""));
+        line(sender, "Claims", !plugin.config().avoidClaims ? "not looked at (avoid-claims is off)"
+                : plugin.claims().names().isEmpty() ? "no supported claim plugin installed" : String.join(", ", plugin.claims().names()));
+        line(sender, "Ready spots", plugin.cache().size(world, search) + " of " + (search.followsPlayer() ? 0 : plugin.config().readySpots));
+
+        long start = System.nanoTime();
+        plugin.finder().find(world, search, at, true).whenComplete((result, error) -> {
+            long millis = (System.nanoTime() - start) / 1_000_000;
+            if (error != null) {
+                line(sender, "Test search", "broke: " + error);
+                return;
+            }
+            Location spot = result.spot();
+            line(sender, "Test search", (spot == null ? "nothing" : "found " + spot.getBlockX() + " " + spot.getBlockY() + " " + spot.getBlockZ())
+                    + " in " + millis + " ms, looked at " + result.chunks() + (result.chunks() == 1 ? " chunk" : " chunks"));
+            if (!result.misses().isEmpty()) line(sender, "Turned down", RTPiePlugin.describe(result));
+        });
+    }
+
+    private static String names(Set<NamespacedKey> biomes) {
+        return biomes.stream().map(NamespacedKey::asMinimalString).sorted().collect(Collectors.joining(", "));
+    }
+
+    private void line(CommandSender to, String name, String value) {
+        to.sendMessage(plugin.messages().parse("<gray><name>: <white><value>", "name", name, "value", value));
+    }
+
+    @Override
+    public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
+        String first = args[0].toLowerCase(Locale.ROOT);
+        List<String> options = switch (args.length) {
+            case 1 -> List.of("send", "info", "reset", "reload");
+            case 2 -> switch (first) {
+                case "send", "reset" -> Bukkit.getOnlinePlayers().stream().map(Player::getName).toList();
+                case "info" -> Bukkit.getWorlds().stream().map(World::getName).toList();
+                default -> List.of();
+            };
+            case 3 -> first.equals("send") ? Bukkit.getWorlds().stream().map(World::getName).toList() : List.of();
+            default -> List.of();
+        };
+        return StringUtil.copyPartialMatches(args[args.length - 1], options, new ArrayList<>());
+    }
+}

@@ -1,0 +1,39 @@
+name: RTPie
+version: '${version}'
+main: dev.rtpie.RTPiePlugin
+api-version: '1.21.4'
+folia-supported: true
+description: Fast random teleports that work out of the box
+author: GroovyyTheDev
+website: https://github.com/GroovyyTheDev/rtpie
+softdepend: [Vault, PlaceholderAPI, WorldGuard, GriefPrevention, HuskClaims, HuskTowns]
+
+commands:
+  rtp:
+    description: Teleport to a random place
+    usage: /<command> [world]
+    aliases: [wild]
+  rtpie:
+    description: Send players, look at the settings, reload
+    usage: /<command> <send|info|reset|reload>
+    permission: rtpie.admin
+
+permissions:
+  rtpie.use:
+    description: Use /rtp
+    default: true
+  rtpie.admin:
+    description: Use /rtpie
+    default: op
+  rtpie.world.*:
+    description: Go to every world, when per-world-permission is on
+    default: op
+  rtpie.bypass.cooldown:
+    description: No cooldown
+    default: op
+  rtpie.bypass.delay:
+    description: No standing still before the teleport
+    default: op
+  rtpie.bypass.cost:
+    description: Teleports are free
+    default: op
