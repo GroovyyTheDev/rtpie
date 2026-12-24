@@ -19,6 +19,7 @@ no-permission: "<red>You don't have permission to do that."
 no-world-permission: "<red>You don't have permission to go to <white><world><red>."
 world-disabled: "<red>There are no random teleports in <white><world><red>."
 unknown-world: "<red>There is no world called <white><world><red>."
+unknown-biome: "<red>There is no biome called <white><biome><red> to go to in <white><world><red>."
 players-only: "<red>Only players can do that. To teleport someone else, use /rtpie send <player>."
 
 reloaded: "Reloaded. Anything odd in config.yml is listed in the console."

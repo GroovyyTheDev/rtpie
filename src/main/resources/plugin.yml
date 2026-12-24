@@ -6,12 +6,12 @@ folia-supported: true
 description: Fast random teleports that work out of the box
 author: Groovified
 website: https://github.com/GroovyyTheDev/rtpie
-softdepend: [Vault, PlaceholderAPI, WorldGuard, GriefPrevention, HuskClaims, HuskTowns]
+softdepend: [Vault, PlaceholderAPI, WorldGuard, GriefPrevention, HuskClaims, HuskTowns, Towny, Lands, Residence, GriefDefender]
 
 commands:
   rtp:
     description: Teleport to a random place
-    usage: /<command> [world]
+    usage: /<command> [world] [biome]
     aliases: [wild]
   rtpie:
     description: Send players, look at the settings, reload
@@ -27,6 +27,9 @@ permissions:
     default: op
   rtpie.world.*:
     description: Go to every world, when per-world-permission is on
+    default: op
+  rtpie.biome:
+    description: Choose a biome with /rtp <biome>
     default: op
   rtpie.bypass.cooldown:
     description: No cooldown

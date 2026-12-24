@@ -7,8 +7,8 @@ Fast random teleports for Paper and Folia that work out of the box.
 
 Put the jar in `plugins`, start the server, and players can use `/rtp`. That is the whole setup.
 
-- **Quick.** Safe spots are found in advance, so `/rtp` does not wait for a search. When it has to search, it generates as few chunks as it can.
-- **Safe.** Never in lava, water, leaves or a tree trunk, never outside the world border, and never in someone's claim (WorldGuard, GriefPrevention, HuskClaims, HuskTowns).
+- **Quick.** Safe spots are found in advance, one for every player online, so `/rtp` does not wait for a search. When it has to search, it generates as few chunks as it can.
+- **Safe.** Never in lava, water, leaves or a tree trunk, never outside the world border, and never in someone's claim (WorldGuard, GriefPrevention, GriefDefender, HuskClaims, HuskTowns, Lands, Residence, Towny).
 - **Clear.** Every setting can differ per world and per rank, and you only write what is different. A typo is named in the console, and `/rtpie info` shows what the settings work out to.
 - **Small.** One jar without dependencies. It sends nothing anywhere.
 
@@ -27,6 +27,7 @@ Players land 250 to 5000 blocks from spawn, after standing still for 3 seconds, 
 | --- | --- | --- |
 | `/rtp`, `/wild` | Teleport to a random place in this world | `rtpie.use` (everyone) |
 | `/rtp <world>` | In another world | `rtpie.use`, and `rtpie.world.<world>` if `per-world-permission` is on |
+| `/rtp [world] <biome>` | To a biome, for example `/rtp cherry_grove` | `rtpie.use` and `rtpie.biome` (operators) |
 | `/rtpie send <player> [world]` | Teleport someone, without delay, cooldown or cost. For portals, menus and command blocks | `rtpie.admin` (operators) |
 | `/rtpie info [world]` | What the settings work out to, and a test search | `rtpie.admin` |
 | `/rtpie reset <player>` | End someone's cooldown | `rtpie.admin` |
@@ -57,8 +58,6 @@ groups:
 There is more: circles, centre, heights, biomes, cost, free fall, commands, first joins and respawns. See [Configuration](docs/CONFIGURATION.md) for everything, with examples. All texts are in `messages.yml`, in [MiniMessage](https://docs.papermc.io/adventure/minimessage/format).
 
 **PlaceholderAPI:** `%rtpie_cooldown%` (seconds left), `%rtpie_cooldown_formatted%`, `%rtpie_ready%` and `%rtpie_cost%`.
-
-**On Folia,** random respawns do not work, because Folia does not call the respawn event. Everything else does.
 
 ## Performance
 

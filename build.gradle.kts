@@ -12,6 +12,8 @@ repositories {
     maven("https://repo.helpch.at/releases/")
     maven("https://maven.enginehub.org/repo/")
     maven("https://repo.william278.net/releases")
+    maven("https://repo.glaremasters.me/repository/towny/")
+    maven("https://repo.glaremasters.me/repository/bloodshot/")
     maven("https://jitpack.io")
 }
 
@@ -29,6 +31,10 @@ dependencies {
     compileOnly("com.github.TechFortress:GriefPrevention:16.18.4") { isTransitive = false }
     compileOnly("net.william278.huskclaims:huskclaims-bukkit:1.5.10") { isTransitive = false }
     compileOnly("net.william278.husktowns:husktowns-bukkit:3.0") { isTransitive = false }
+    compileOnly("com.palmergames.bukkit.towny:towny:0.103.3.1") { isTransitive = false }
+    compileOnly("com.github.angeschossen:LandsAPI:7.25.4") { isTransitive = false }
+    compileOnly("com.github.Zrips:Residence:6.0.0.1") { isTransitive = false }
+    compileOnly("com.griefdefender:api:2.1.1-SNAPSHOT") { isTransitive = false }
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")

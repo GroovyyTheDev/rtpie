@@ -47,6 +47,17 @@ class SpotFinderTest {
         return plugin.finder().find(world, rules, null, true).join();
     }
 
+    /** This search starts on another thread and ends on the server's, which therefore has to go on. */
+    private SpotFinder.Result findDesert() throws InterruptedException {
+        CompletableFuture<SpotFinder.Result> search = plugin.finder().findBiome(world, rules(0, 5000, Set.of()), Biome.DESERT.getKey(), null);
+        for (int i = 0; i < 1000 && !search.isDone(); i++) {
+            Thread.sleep(5);
+            MockBukkit.getMock().getScheduler().performOneTick();
+        }
+        assertTrue(search.isDone());
+        return search.join();
+    }
+
     @Test
     void aSpotIsOnTopOfTheGroundInsideTheArea() {
         for (int i = 0; i < 200; i++) {
@@ -69,6 +80,34 @@ class SpotFinderTest {
             assertTrue(spot.getBlockX() >= 1500);
         }
         assertTrue(world.chunksLoaded < 130, world.chunksLoaded + " chunks for 100 spots");
+    }
+
+    @Test
+    void aTeleportToTheSpotNeedsNoOtherChunk() {
+        for (int i = 0; i < 100; i++) {
+            Location spot = find(rules(0, 2000, Set.of())).spot();
+            assertNotNull(spot);
+            for (int inChunk : new int[] {spot.getBlockX() & 15, spot.getBlockZ() & 15}) {
+                assertTrue(inChunk >= 3 && inChunk <= 12, "block " + inChunk + " of the chunk");
+            }
+        }
+    }
+
+    @Test
+    void oneBiomeIsFoundHoweverRareItIs() throws InterruptedException {
+        world.desert = (x, z) -> Math.floorMod(x, 1000) < 32 && Math.floorMod(z, 1000) < 32 ? 1 : 0; // one place in a thousand
+        for (int i = 0; i < 20; i++) {
+            Location spot = findDesert().spot();
+            assertNotNull(spot);
+            assertEquals(Biome.DESERT, world.getBiome(spot.getBlockX(), spot.getBlockY(), spot.getBlockZ()));
+        }
+    }
+
+    @Test
+    void aBiomeThatIsNotThereCostsNoChunks() throws InterruptedException {
+        SpotFinder.Result result = findDesert();
+        assertNull(result.spot());
+        assertEquals(0, world.chunksLoaded);
     }
 
     @Test

@@ -9,6 +9,8 @@ import org.bukkit.Chunk;
 import org.bukkit.HeightMap;
 import org.bukkit.Material;
 import org.bukkit.block.Biome;
+import org.bukkit.generator.BiomeProvider;
+import org.bukkit.generator.WorldInfo;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.NotNull;
@@ -18,8 +20,11 @@ import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 import org.mockbukkit.mockbukkit.world.WorldMock;
 
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.IntBinaryOperator;
 
@@ -50,15 +55,17 @@ public final class TestServer extends ServerMock {
         return global;
     }
 
-    /** An endless flat world of grass, with an ocean wherever a test puts one. */
+    /** An endless flat world of grass, with an ocean or a desert wherever a test puts one. */
     public static final class FlatWorld extends WorldMock {
         public static final int GROUND = 70;
 
         public IntBinaryOperator ocean = (x, z) -> 0;
         /** What the generator says about the biome, which is the truth unless a test changes it. */
         public IntBinaryOperator generatorSaysOcean = (x, z) -> ocean.applyAsInt(x, z);
+        public IntBinaryOperator desert = (x, z) -> 0;
         public Material ground = Material.GRASS_BLOCK;
         public int chunksLoaded = 0;
+        private final Set<Long> loaded = ConcurrentHashMap.newKeySet();
         /** Chunks answer when this does. */
         public CompletableFuture<Chunk> chunk = CompletableFuture.completedFuture(null);
 
@@ -73,17 +80,43 @@ public final class TestServer extends ServerMock {
         @Override
         public @NotNull CompletableFuture<Chunk> getChunkAtAsync(int x, int z, boolean generate, boolean urgent) {
             chunksLoaded++;
+            loaded.add(Chunk.getChunkKey(x, z));
             return chunk;
         }
 
         @Override
         public @NotNull Biome getComputedBiome(int x, int y, int z) {
-            return generatorSaysOcean.applyAsInt(x, z) != 0 ? Biome.DEEP_OCEAN : Biome.PLAINS;
+            if (loaded.contains(Chunk.getChunkKey(x >> 4, z >> 4))) return getBiome(x, y, z); // no need to ask the generator
+            return generatorSaysOcean.applyAsInt(x, z) != 0 ? Biome.DEEP_OCEAN : land(x, z);
         }
 
         @Override
         public @NotNull Biome getBiome(int x, int y, int z) {
-            return isOcean(x, z) ? Biome.DEEP_OCEAN : Biome.PLAINS;
+            return isOcean(x, z) ? Biome.DEEP_OCEAN : land(x, z);
+        }
+
+        private Biome land(int x, int z) {
+            return desert.applyAsInt(x, z) != 0 ? Biome.DESERT : Biome.PLAINS;
+        }
+
+        @Override
+        public @Nullable BiomeProvider getBiomeProvider() {
+            return null; // only worlds with a generator of their own have one
+        }
+
+        @Override
+        public @NotNull BiomeProvider vanillaBiomeProvider() {
+            return new BiomeProvider() {
+                @Override
+                public @NotNull Biome getBiome(@NotNull WorldInfo world, int x, int y, int z) {
+                    return getComputedBiome(x, y, z);
+                }
+
+                @Override
+                public @NotNull List<Biome> getBiomes(@NotNull WorldInfo world) {
+                    return List.of(Biome.PLAINS, Biome.DESERT, Biome.DEEP_OCEAN, Biome.LUSH_CAVES);
+                }
+            };
         }
 
         @Override

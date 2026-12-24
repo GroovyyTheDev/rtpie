@@ -12,12 +12,14 @@ import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
 import org.jetbrains.annotations.Nullable;
 
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -74,9 +76,10 @@ public final class Teleports {
      * Has to be called by the thread that owns the player.
      *
      * @param worldName the world that was asked for, or null for the one the player is in
+     * @param biomeName the biome that was asked for, or null for any
      * @param forced    sent by an admin or the server: no permissions, cooldown, cost or delay
      */
-    public void request(Player player, @Nullable String worldName, boolean forced) {
+    public void request(Player player, @Nullable String worldName, @Nullable String biomeName, boolean forced) {
         Config config = plugin.config();
         World asked = worldName == null ? player.getWorld() : Bukkit.getWorld(worldName);
         if (asked == null) {
@@ -90,7 +93,7 @@ public final class Teleports {
         }
 
         if (!forced) {
-            if (!player.hasPermission("rtpie.use")) {
+            if (!player.hasPermission("rtpie.use") || (biomeName != null && !player.hasPermission("rtpie.biome"))) {
                 tell(player, "no-permission");
                 return;
             }
@@ -107,6 +110,11 @@ public final class Teleports {
         }
 
         Rules rules = config.rules(world.getName(), player);
+        NamespacedKey biome = biomeName == null ? null : NamespacedKey.fromString(biomeName.toLowerCase(Locale.ROOT));
+        if (biomeName != null && (biome == null || !plugin.finder().biomes(world, rules.search()).contains(biome))) {
+            tell(player, "unknown-biome", "biome", biomeName, "world", world.getName());
+            return;
+        }
         boolean cooldown = !forced && rules.cooldown() > 0 && !player.hasPermission("rtpie.bypass.cooldown");
         if (cooldown) {
             long left = plugin.cooldowns().remaining(player.getUniqueId(), rules.cooldown());
@@ -129,8 +137,8 @@ public final class Teleports {
         }
 
         // the search starts right away, so the delay hides most of it
-        CompletableFuture<SpotFinder.Result> search = plugin.cache().take(world, rules.search(), journey.start)
-                .orTimeout(60, TimeUnit.SECONDS);
+        CompletableFuture<SpotFinder.Result> search = (biome == null ? plugin.cache().take(world, rules.search(), journey.start)
+                : plugin.finder().findBiome(world, rules.search(), biome, journey.start)).orTimeout(60, TimeUnit.SECONDS);
         if (forced || rules.delay() == 0 || player.hasPermission("rtpie.bypass.delay")) {
             landWhenFound(journey, search);
             return;

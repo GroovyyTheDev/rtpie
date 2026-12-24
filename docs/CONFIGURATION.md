@@ -48,13 +48,13 @@ Only for `worlds.<name>`:
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `per-world-permission` | `false` | Going to another world needs `rtpie.world.<world>`. |
-| `ready-spots` | `5` | How many safe spots to find in advance for every area. `0` searches when someone asks. |
-| `avoid-claims` | `true` | Never land in a claim or region of WorldGuard, GriefPrevention, HuskClaims or HuskTowns. |
+| `ready-spots` | `5` | How many safe spots to find in advance for every area. With more players online there is one for each of them, up to 50. `0` searches when someone asks. |
+| `avoid-claims` | `true` | Never land in a claim or region of WorldGuard, GriefPrevention, GriefDefender, HuskClaims, HuskTowns, Lands, Residence or Towny. |
 | `unsafe-blocks` | `[]` | More blocks to never land on or in. Lava, water, cactus, leaves, magma and so on are already known. |
 | `landing-protection` | `5` | Seconds after arriving in which falling or being stuck in a block does no damage. Attacks always do. |
 | `cancel-delay-on.move`, `.damage` | `true` | What ends a teleport during the delay. |
 | `first-join.enabled`, `.world` | `false`, `world` | Send new players somewhere random. |
-| `respawn.enabled`, `.respect-bed` | `false`, `true` | Send players somewhere random when they die. Does nothing on Folia, which does not call the respawn event. |
+| `respawn.enabled`, `.respect-bed` | `false`, `true` | Send players somewhere random when they die. On Folia, a player who respawns next to any bed or respawn anchor counts as having one. |
 | `sounds.countdown`, `.arrive` | | Any sound of the game or a resource pack. Empty for none. |
 
 ## Examples
@@ -93,6 +93,8 @@ worlds:
 ```
 
 **A portal or menu that sends players:** let the console or a command block run `/rtpie send <player> [world]`. It ignores delay, cooldown, cost and permissions.
+
+**A biome of their choice:** give players the permission `rtpie.biome`, and they can use `/rtp desert` or `/rtp <world> desert`. Tab lists the biomes. It goes by the world generator, so it does not work in a world that was made with another one. It costs a little more than a normal teleport, because there is no ready spot for it.
 
 **The End:** it is turned off, because `/rtp` would let players skip the stronghold. Set `worlds.world_the_end.enabled: true` and players land on the outer islands.
 

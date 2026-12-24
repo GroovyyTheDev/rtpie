@@ -2,6 +2,7 @@ package dev.rtpie.hooks;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,10 @@ public final class Claims {
         add("GriefPrevention", spot -> GriefPreventionClaims.has(spot));
         add("HuskClaims", spot -> HuskClaims.has(spot));
         add("HuskTowns", spot -> HuskTowns.has(spot));
+        add("Towny", spot -> Towny.has(spot));
+        add("Lands", spot -> Lands.has(spot));
+        add("Residence", spot -> Residences.has(spot));
+        add("GriefDefender", spot -> GriefDefenderClaims.has(spot));
     }
 
     private void add(String plugin, Predicate<Location> check) {
@@ -78,6 +83,34 @@ public final class Claims {
     private static final class HuskTowns {
         static boolean has(Location spot) {
             return net.william278.husktowns.api.BukkitHuskTownsAPI.getInstance().getClaimAt(spot).isPresent();
+        }
+    }
+
+    private static final class Towny {
+        static boolean has(Location spot) {
+            return !com.palmergames.bukkit.towny.TownyAPI.getInstance().isWilderness(spot);
+        }
+    }
+
+    private static final class Lands {
+        private static final me.angeschossen.lands.api.LandsIntegration API =
+                me.angeschossen.lands.api.LandsIntegration.of(JavaPlugin.getProvidingPlugin(Claims.class));
+
+        static boolean has(Location spot) {
+            return API.getArea(spot) != null;
+        }
+    }
+
+    private static final class Residences {
+        static boolean has(Location spot) {
+            return com.bekvon.bukkit.residence.Residence.getInstance().getResidenceManager().getByLoc(spot) != null;
+        }
+    }
+
+    private static final class GriefDefenderClaims {
+        static boolean has(Location spot) {
+            com.griefdefender.api.claim.Claim claim = com.griefdefender.api.GriefDefender.getCore().getClaimAt(spot);
+            return claim != null && !claim.isWilderness();
         }
     }
 }

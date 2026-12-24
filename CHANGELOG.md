@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Groups teleport much faster: there is a ready spot for every player online, up to 50, and they are found up to eight times as fast
+- Single teleports are faster: they need only one chunk instead of up to four
+- `/rtp <biome>` and `/rtp <world> <biome>`, with the permission `rtpie.biome`
+- Never in a claim of Towny, Lands, Residence or GriefDefender
+- Random respawns work on Folia
+
 ## 1.0.0
 
 The first public release.

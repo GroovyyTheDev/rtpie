@@ -24,7 +24,9 @@ import java.util.logging.Level;
 public final class SpotCache {
 
     private static final int MAX_AREAS = 32;
-    private static final long REFILL_TICKS = 40;
+    private static final long REFILL_TICKS = 5;
+    /** With more players online than ready-spots, there is a spot for each of them, up to this many. */
+    private static final int MAX_FOR_PLAYERS = 50;
 
     /** What makes spots interchangeable: the world and the search rules, compared by value. */
     private record Key(UUID world, SearchRules rules) {
@@ -81,6 +83,12 @@ public final class SpotCache {
         areas.keySet().removeIf(key -> key.world.equals(world.getUID()));
     }
 
+    /** How many spots are kept ready for every area at the moment. */
+    public int target() {
+        int least = plugin.config().readySpots;
+        return least == 0 ? 0 : Math.max(least, Math.min(MAX_FOR_PLAYERS, Bukkit.getOnlinePlayers().size()));
+    }
+
     /** A ready spot if there is one, or else a new search. */
     public CompletableFuture<SpotFinder.Result> take(World world, SearchRules rules, Location player) {
         Ready ready = area(world, rules);
@@ -105,8 +113,9 @@ public final class SpotCache {
     }
 
     private void refill() {
+        int target = target();
         for (Ready ready : areas.values()) {
-            if (ready.searching || ready.spots.size() >= plugin.config().readySpots) continue;
+            if (ready.searching || ready.spots.size() >= target) continue;
             if (ready.pause > 0) {
                 ready.pause--;
                 continue;
@@ -126,7 +135,7 @@ public final class SpotCache {
 
     private void failed(Ready ready, @Nullable SpotFinder.Result result, @Nullable Throwable error) {
         int failures = ++ready.failures;
-        ready.pause = 1 << Math.min(6, failures);
+        ready.pause = 8 << Math.min(6, failures); // 4 seconds at first, 2 minutes in the end
         if (error != null) {
             plugin.getLogger().log(Level.WARNING, "A search in " + ready.world.getName() + " broke", error);
         } else if (failures == 3) {

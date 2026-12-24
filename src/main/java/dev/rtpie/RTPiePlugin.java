@@ -11,11 +11,13 @@ import dev.rtpie.search.SpotFinder;
 import dev.rtpie.teleport.Cooldowns;
 import dev.rtpie.teleport.Teleports;
 import org.bukkit.Bukkit;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
 
@@ -156,6 +158,12 @@ public class RTPiePlugin extends JavaPlugin {
                 .sorted(Map.Entry.<SpotFinder.Miss, Integer>comparingByValue().reversed())
                 .map(miss -> miss.getValue() + " " + miss.getKey().text)
                 .collect(Collectors.joining(", "));
+    }
+
+    /** The biomes a player can ask for in the world that a teleport from this one leads to. */
+    public List<NamespacedKey> biomes(World from, Player player) {
+        World world = Bukkit.getWorld(config.destination(from.getName()));
+        return world == null ? List.of() : finder.biomes(world, config.rules(world.getName(), player).search());
     }
 
     /** The worlds players can name in a command. */

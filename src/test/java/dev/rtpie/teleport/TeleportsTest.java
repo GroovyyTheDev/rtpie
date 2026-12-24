@@ -21,6 +21,7 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -101,6 +102,45 @@ class TeleportsTest {
         assertEquals(here, player.getLocation());
         player.performCommand("rtp"); // and nothing is left over
         assertTrue(player.messages().contains("Teleporting in"));
+    }
+
+    @Test
+    void aBiomeCanBeChosen() throws InterruptedException {
+        config("defaults: { delay: 0, cooldown: 0, blocked-biomes: [plains] }\nready-spots: 0");
+        world.desert = (x, z) -> x < 0 ? 1 : 0;
+
+        player.performCommand("rtp desert"); // for operators only, unless they are given the permission
+        assertTrue(player.messages().contains("no world called desert"));
+        player.performCommand("rtp world desert");
+        assertTrue(player.messages().contains("don't have permission"));
+
+        player.addAttachment(plugin, "rtpie.biome", true);
+        assertEquals(List.of("desert"), plugin.getCommand("rtp").tabComplete(player, "rtp", new String[] {"d"}));
+        for (String command : List.of("rtp desert", "rtp world minecraft:desert", "rtp DESERT")) {
+            player.performCommand(command);
+            for (int i = 0; i < 100 && !hasMoved(); i++) { // the search is on another thread
+                Thread.sleep(10);
+                seconds(1);
+            }
+            assertTrue(hasMoved(), command);
+            assertTrue(player.getLocation().getX() < 0);
+            player.messages();
+            player.teleport(start);
+        }
+        for (String biome : List.of("deep_ocean", "lush_caves", "plains", "nonsense")) { // unsafe, below ground, blocked, a typo
+            player.performCommand("rtp " + biome);
+            assertTrue(player.messages().contains("no biome called " + biome), biome);
+        }
+    }
+
+    @Test
+    void thereIsAReadySpotForEveryoneOnline() {
+        config("ready-spots: 2");
+        seconds(10);
+        assertEquals(2, plugin.cache().size(world, plugin.config().rules("world", null).search()));
+        for (int i = 0; i < 11; i++) server.join("Player" + i);
+        seconds(10);
+        assertEquals(12, plugin.cache().size(world, plugin.config().rules("world", null).search()));
     }
 
     @Test

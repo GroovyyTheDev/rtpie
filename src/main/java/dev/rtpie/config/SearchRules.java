@@ -37,6 +37,16 @@ public record SearchRules(Shape shape, Center center, int centerX, int centerZ, 
         return mode == Mode.CAVE || (mode == Mode.AUTO && environment == World.Environment.NETHER);
     }
 
+    /** Whether players may land in this biome. */
+    public boolean wants(NamespacedKey biome) {
+        return (allowedBiomes.isEmpty() || allowedBiomes.contains(biome)) && !blockedBiomes.contains(biome);
+    }
+
+    /** The same area, but only this biome. */
+    public SearchRules onlyIn(NamespacedKey biome) {
+        return new SearchRules(shape, center, centerX, centerZ, minRadius, maxRadius, minY, maxY, mode, Set.of(biome), blockedBiomes);
+    }
+
     SearchRules with(Reader section) {
         Center newCenter = center;
         int x = centerX;

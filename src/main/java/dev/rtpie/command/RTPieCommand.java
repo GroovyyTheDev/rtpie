@@ -45,7 +45,7 @@ public final class RTPieCommand implements TabExecutor {
 
     private void help(CommandSender sender) {
         line(sender, "RTPie", plugin.getPluginMeta().getVersion());
-        line(sender, "/rtp [world]", "teleport to a random place");
+        line(sender, "/rtp [world] [biome]", "teleport to a random place");
         line(sender, "/rtpie send <player> [world]", "teleport someone else, without delay, cooldown or cost");
         line(sender, "/rtpie info [world]", "what the settings work out to, and a test search");
         line(sender, "/rtpie reset <player>", "end someone's cooldown");
@@ -67,7 +67,7 @@ public final class RTPieCommand implements TabExecutor {
             plugin.messages().send(sender, "unknown-world", "world", world);
             return;
         }
-        player.getScheduler().execute(plugin, () -> plugin.teleports().request(player, world, true), null, 1);
+        player.getScheduler().execute(plugin, () -> plugin.teleports().request(player, world, null, true), null, 1);
         plugin.messages().send(sender, "sent-player", "player", player.getName());
     }
 
@@ -109,7 +109,7 @@ public final class RTPieCommand implements TabExecutor {
                 + (rules.freeFall() > 0 ? ", fall " + rules.freeFall() + " blocks" : ""));
         line(sender, "Claims", !plugin.config().avoidClaims ? "not looked at (avoid-claims is off)"
                 : plugin.claims().names().isEmpty() ? "no supported claim plugin installed" : String.join(", ", plugin.claims().names()));
-        line(sender, "Ready spots", plugin.cache().size(world, search) + " of " + (search.followsPlayer() ? 0 : plugin.config().readySpots));
+        line(sender, "Ready spots", plugin.cache().size(world, search) + " of " + (search.followsPlayer() ? 0 : plugin.cache().target()));
 
         long start = System.nanoTime();
         plugin.finder().find(world, search, at, true).whenComplete((result, error) -> {

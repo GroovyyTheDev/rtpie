@@ -10,10 +10,12 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Tag;
 import org.bukkit.World;
+import org.bukkit.generator.BiomeProvider;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -55,8 +57,14 @@ public final class SpotFinder {
 
     private static final int MAX_CHUNKS = 32;
     private static final int MAX_POINTS = 32;
+    /** When a player asks for one biome. The rarest ones are at 3 in 10,000 places, and looking at 10,000 takes 0.1 s. */
+    private static final int MAX_BIOME_POINTS = 10_000;
     /** Every fourth block in both directions: 16 columns in a chunk. */
     private static final int STEP = 4;
+    /** A teleport waits for all chunks up to this many blocks away. Further inside a chunk, that is only the one. */
+    private static final int TELEPORT_MARGIN = 3;
+    /** They lie below others, so a search on the surface never lands in them. */
+    private static final Set<String> CAVE_BIOMES = Set.of("lush_caves", "dripstone_caves", "deep_dark");
 
     private static final Set<Material> ALWAYS_UNSAFE = EnumSet.of(Material.LAVA, Material.WATER, Material.BUBBLE_COLUMN,
             Material.SEAGRASS, Material.TALL_SEAGRASS, Material.KELP, Material.KELP_PLANT, Material.FIRE, Material.SOUL_FIRE,
@@ -76,7 +84,7 @@ public final class SpotFinder {
 
     public void reload() {
         Set<Material> blocks = EnumSet.copyOf(ALWAYS_UNSAFE);
-        for (Tag<Material> tag : java.util.List.of(Tag.LEAVES, Tag.FENCES, Tag.WALLS)) blocks.addAll(tag.getValues());
+        for (Tag<Material> tag : List.of(Tag.LEAVES, Tag.FENCES, Tag.WALLS)) blocks.addAll(tag.getValues());
         blocks.addAll(plugin.config().unsafeBlocks);
         unsafe = blocks;
     }
@@ -88,9 +96,35 @@ public final class SpotFinder {
      * @param urgent someone is waiting for it, so its chunks go before others
      */
     public CompletableFuture<Result> find(World world, SearchRules rules, @Nullable Location player, boolean urgent) {
-        Search search = new Search(world, rules, Area.of(world, rules, player), urgent);
+        Search search = new Search(world, rules, Area.of(world, rules, player), urgent, false);
         search.next();
         return search.result;
+    }
+
+    /**
+     * Looks for a spot in one biome. The world generator has the last word on where that is: without a place that it
+     * likes, no chunk is generated.
+     */
+    public CompletableFuture<Result> findBiome(World world, SearchRules rules, NamespacedKey biome, @Nullable Location player) {
+        SearchRules only = rules.onlyIn(biome);
+        Search search = new Search(world, only, Area.of(world, only, player), true, true);
+        search.next();
+        return search.result;
+    }
+
+    /** The biomes that {@link #findBiome} can find with these rules. */
+    public List<NamespacedKey> biomes(World world, SearchRules rules) {
+        BiomeProvider provider = world.getBiomeProvider() != null ? world.getBiomeProvider() : world.vanillaBiomeProvider();
+        boolean caves = rules.inCaves(world.getEnvironment());
+        return provider.getBiomes(world).stream().map(biome -> biome.getKey())
+                .filter(biome -> rules.wants(biome) && (caves || !isMostlyUnsafe(biome) && !CAVE_BIOMES.contains(biome.getKey())))
+                .toList();
+    }
+
+    /** Water, or the empty space between the outer islands of the End. By name, so it covers biomes from data packs. */
+    private static boolean isMostlyUnsafe(NamespacedKey biome) {
+        String name = biome.getKey();
+        return name.endsWith("ocean") || name.endsWith("river") || name.equals("small_end_islands") || name.equals("the_void");
     }
 
     /** The area these rules give in this world, in words. */
@@ -117,18 +151,35 @@ public final class SpotFinder {
         final SearchRules rules;
         final Area area;
         final boolean urgent;
+        /** Only for one biome: looks at many more points, away from the server's threads, and believes the generator. */
+        final boolean oneBiome;
         final CompletableFuture<Result> result = new CompletableFuture<>();
         final Map<Miss, Integer> misses = new EnumMap<>(Miss.class);
         int chunks = 0;
 
-        Search(World world, SearchRules rules, Area area, boolean urgent) {
+        Search(World world, SearchRules rules, Area area, boolean urgent, boolean oneBiome) {
             this.world = world;
             this.rules = rules;
             this.area = area;
             this.urgent = urgent;
+            this.oneBiome = oneBiome;
         }
 
         void next() {
+            if (!oneBiome) {
+                step();
+            } else if (plugin.isEnabled()) {
+                Bukkit.getAsyncScheduler().runNow(plugin, task -> {
+                    try {
+                        step();
+                    } catch (Throwable problem) {
+                        result.completeExceptionally(problem);
+                    }
+                });
+            }
+        }
+
+        private void step() {
             Area.Point point = chunks < MAX_CHUNKS ? pick() : null;
             if (point == null) {
                 result.complete(new Result(null, chunks, misses));
@@ -151,7 +202,7 @@ public final class SpotFinder {
             // high up, because a cave biome can lie below the surface that players land on
             int y = area.caves() ? (area.minY() + area.maxY()) / 2 : world.getMaxHeight() - 1;
             Area.Point last = null;
-            for (int i = 0; i < MAX_POINTS; i++) {
+            for (int i = 0; i < (oneBiome ? MAX_BIOME_POINTS : MAX_POINTS); i++) {
                 Area.Point point = area.random(random);
                 if (!isInsideBorder(point.x(), point.z())) {
                     miss(Miss.BORDER);
@@ -159,38 +210,38 @@ public final class SpotFinder {
                 }
                 last = point;
                 NamespacedKey biome = world.getComputedBiome(point.x(), y, point.z()).getKey();
-                if (isWanted(biome) && (area.caves() || !isMostlyUnsafe(biome))) return point;
+                if (rules.wants(biome) && (area.caves() || !isMostlyUnsafe(biome) || rules.allowedBiomes().contains(biome))) return point;
                 miss(Miss.BIOME);
             }
-            return last;
+            return oneBiome ? null : last;
         }
 
-        /** Tries the point, and then other places in the same chunk. */
+        /** Tries places all over the chunk of this point, and those where a teleport needs no other chunk first. */
         private @Nullable Location lookAround(Area.Point point) {
             int chunkX = point.x() >> 4 << 4;
             int chunkZ = point.z() >> 4 << 4;
-            for (int dx = 0; dx < 16; dx += STEP) {
-                for (int dz = 0; dz < 16; dz += STEP) {
-                    int x = chunkX + (point.x() + dx & 15);
-                    int z = chunkZ + (point.z() + dz & 15);
-                    if (!area.contains(x, z)) continue;
-                    if (!isInsideBorder(x, z)) {
-                        miss(Miss.BORDER);
-                        continue;
-                    }
-                    int y = findHeight(x, z);
-                    if (y == Integer.MIN_VALUE) continue;
-                    if (!isWanted(world.getBiome(x, y, z).getKey())) {
-                        miss(Miss.BIOME);
-                        continue;
-                    }
-                    Location spot = new Location(world, x + 0.5, y, z + 0.5);
-                    if (isClaimed(spot)) {
-                        miss(Miss.CLAIMED);
-                        return null; // the rest of the chunk most likely is too
-                    }
-                    return spot;
+            for (int i = 0; i < 2 * 16; i++) {
+                int x = chunkX + (point.x() + i / 4 % 4 * STEP & 15);
+                int z = chunkZ + (point.z() + i % 4 * STEP & 15);
+                boolean first = i < 16;
+                if ((isInTheMiddle(x) && isInTheMiddle(z)) != first || !area.contains(x, z)) continue;
+                if (!isInsideBorder(x, z)) {
+                    miss(Miss.BORDER);
+                    continue;
                 }
+                int y = findHeight(x, z);
+                if (y == Integer.MIN_VALUE) continue;
+                // the biome that the game shows: getBiome() leaves out how it blurs the borders
+                if (!rules.wants(world.getComputedBiome(x, y, z).getKey())) {
+                    miss(Miss.BIOME);
+                    continue;
+                }
+                Location spot = new Location(world, x + 0.5, y, z + 0.5);
+                if (isClaimed(spot)) {
+                    miss(Miss.CLAIMED);
+                    return null; // the rest of the chunk most likely is too
+                }
+                return spot;
             }
             return null;
         }
@@ -218,15 +269,9 @@ public final class SpotFinder {
             return Integer.MIN_VALUE;
         }
 
-        private boolean isWanted(NamespacedKey biome) {
-            return (rules.allowedBiomes().isEmpty() || rules.allowedBiomes().contains(biome)) && !rules.blockedBiomes().contains(biome);
-        }
-
-        /** Water, or the empty space between the outer islands of the End. By name, so it covers biomes from data packs. */
-        private boolean isMostlyUnsafe(NamespacedKey biome) {
-            String name = biome.getKey();
-            return (name.endsWith("ocean") || name.endsWith("river") || name.equals("small_end_islands") || name.equals("the_void"))
-                    && !rules.allowedBiomes().contains(biome);
+        private static boolean isInTheMiddle(int coordinate) {
+            int inChunk = coordinate & 15;
+            return inChunk >= TELEPORT_MARGIN && inChunk <= 15 - TELEPORT_MARGIN;
         }
 
         private boolean isInsideBorder(int x, int z) {
