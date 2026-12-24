@@ -4,7 +4,7 @@ main: dev.rtpie.RTPiePlugin
 api-version: '1.21.4'
 folia-supported: true
 description: Fast random teleports that work out of the box
-author: GroovyyTheDev
+author: Groovified
 website: https://github.com/GroovyyTheDev/rtpie
 softdepend: [Vault, PlaceholderAPI, WorldGuard, GriefPrevention, HuskClaims, HuskTowns]
 

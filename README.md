@@ -17,7 +17,7 @@ Put the jar in `plugins`, start the server, and players can use `/rtp`. That is 
 1. Download `RTPie-<version>.jar` from the [releases](https://github.com/GroovyyTheDev/rtpie/releases) and put it in `plugins`.
 2. Restart the server.
 
-Needs Java 21 and Paper, Purpur or Folia, 1.21.4 or newer. Tested with players on Paper 1.21.4 and 1.21.11 and on Folia 1.21.11, and without players on Paper and Folia 26.3 and the 26.4.1 beta. Vault, PlaceholderAPI and the claim plugins above are used when they are installed.
+One jar for Paper, Purpur and Folia, from 1.21.4 to the newest 26.x. Needs Java 21 or newer. Tested with players on Paper 1.21.4, 1.21.11 and 26.3 and on Folia 1.21.11 and 26.3, and without players on the Paper 26.4.1 beta. Vault, PlaceholderAPI and the claim plugins above are used when they are installed.
 
 Players land 250 to 5000 blocks from spawn, after standing still for 3 seconds, once every 5 minutes. The nether works too and searches in caves. The End is off until you turn it on, because `/rtp` would let players skip the stronghold.
 

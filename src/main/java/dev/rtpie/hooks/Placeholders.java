@@ -27,7 +27,7 @@ public final class Placeholders extends PlaceholderExpansion {
 
     @Override
     public @NotNull String getAuthor() {
-        return "GroovyyTheDev";
+        return "Groovified";
     }
 
     @Override
