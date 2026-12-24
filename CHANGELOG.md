@@ -7,6 +7,7 @@
 - `/rtp <biome>` and `/rtp <world> <biome>`, with the permission `rtpie.biome`
 - Never in a claim of Towny, Lands, Residence or GriefDefender
 - Random respawns work on Folia
+- No more pause of up to half a second when the first animal appears after a start
 
 ## 1.0.0
 

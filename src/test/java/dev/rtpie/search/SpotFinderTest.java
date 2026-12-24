@@ -137,7 +137,7 @@ class SpotFinderTest {
     @Test
     void aSearchWithoutAnySafePlaceEndsAndSaysWhy() {
         world.ground = Material.MAGMA_BLOCK;
-        SpotFinder.Result result = find(rules(0, 2000, Set.of()));
+        SpotFinder.Result result = find(rules(0, 2015, Set.of())); // ends where a chunk does
         assertNull(result.spot());
         assertEquals(32, result.chunks());
         assertEquals("512 no safe ground", RTPiePlugin.describe(result));

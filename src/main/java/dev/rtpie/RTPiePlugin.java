@@ -11,12 +11,14 @@ import dev.rtpie.search.SpotFinder;
 import dev.rtpie.teleport.Cooldowns;
 import dev.rtpie.teleport.Teleports;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Marker;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
@@ -61,7 +63,18 @@ public class RTPiePlugin extends JavaPlugin {
         register("rtpie", new RTPieCommand(this));
         getServer().getPluginManager().registerEvents(new RTPieListener(this), this);
         if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) new Placeholders(this).register();
+        loadTables();
         Bukkit.getAsyncScheduler().runAtFixedRate(this, task -> cooldowns.save(config.longestCooldown()), 30, 30, TimeUnit.SECONDS);
+    }
+
+    /**
+     * The server sets up its tables of creatures and blocks when it first needs them, and stands still for up to half a
+     * second each time. New chunks need both, so it happens now, while nobody is playing. The marker never enters the world.
+     */
+    private static void loadTables() {
+        World world = Bukkit.getWorlds().getFirst();
+        world.createEntity(world.getSpawnLocation(), Marker.class);
+        Bukkit.createBlockData(Material.STONE);
     }
 
     private void register(String name, TabExecutor executor) {

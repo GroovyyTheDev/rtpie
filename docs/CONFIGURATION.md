@@ -106,4 +106,5 @@ worlds:
 | "Places were turned down because…" in the console | The same, noticed while finding spots in advance. |
 | Teleports are free although a `cost` is set | `/rtpie info` says so when there is no economy. Vault needs an economy plugin next to it. |
 | "Asking … for claims failed" | That claim plugin's version is not supported. RTPie does not teleport anyone until you update it or set `avoid-claims: false`. |
+| The server stands still for a moment when many players teleport at once | Java's memory is full of new chunks, and it stops everything to clean up. The [settings that Paper recommends](https://docs.papermc.io/paper/aikars-flags) for the start command prevent most of these stops. |
 | The first teleports after a start are slow | The ready spots are still being found. Generating the world in advance with a tool such as [Chunky](https://modrinth.com/plugin/chunky) makes every search quick. |
