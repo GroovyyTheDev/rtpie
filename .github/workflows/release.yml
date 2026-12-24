@@ -30,6 +30,4 @@ jobs:
           test -f "build/libs/$jar" || { echo "::error::The tag is $TAG, but gradle.properties has another version"; exit 1; }
           awk -v heading="## $version" '/^## /{found = index($0, heading) == 1; next} found' CHANGELOG.md > notes.md
           test -s notes.md || { echo "::error::CHANGELOG.md has nothing about $version"; exit 1; }
-          cd build/libs
-          sha256sum "$jar" > "$jar.sha256"
-          gh release create "$TAG" "$jar" "$jar.sha256" --verify-tag --title "RTPie $version" --notes-file ../../notes.md
+          gh release create "$TAG" "build/libs/$jar" --verify-tag --title "RTPie $version" --notes-file notes.md
