@@ -16,6 +16,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
+import org.bukkit.permissions.Permissible;
 import org.jetbrains.annotations.Nullable;
 
 import java.time.Duration;
@@ -24,7 +25,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 
 /**
@@ -37,6 +37,8 @@ public final class Teleports {
 
     private static final int COUNTDOWN_TICKS = 5;
     private static final long FREE_FALL_MILLIS = 60_000;
+    /** After a teleport that was cancelled, if its search was for nothing. */
+    private static final int PAUSE_MILLIS = 10_000;
 
     /** One teleport on its way. A player has at most one, and it ends by being taken out of {@link #journeys}. */
     private static final class Journey {
@@ -46,6 +48,12 @@ public final class Teleports {
         final double cost;
         final boolean startsCooldown;
         final Location start;
+        /** Null once its spot is used or given back. */
+        volatile @Nullable CompletableFuture<SpotFinder.Result> search;
+        /** Whether someone else can use the spot. */
+        volatile boolean keeps = false;
+        /** The player has not left yet and could still be stopped. */
+        volatile boolean cancellable = false;
         /** Set while the player still has to stand still. */
         volatile @Nullable ScheduledTask countdown;
         int waited = 0;
@@ -67,6 +75,8 @@ public final class Teleports {
     private final RTPiePlugin plugin;
     private final Map<UUID, Journey> journeys = new ConcurrentHashMap<>();
     private final Map<UUID, Landing> landings = new ConcurrentHashMap<>();
+    /** Until when a player has to wait after a cancelled teleport. */
+    private final Map<UUID, Long> pauses = new ConcurrentHashMap<>();
 
     public Teleports(RTPiePlugin plugin) {
         this.plugin = plugin;
@@ -100,10 +110,10 @@ public final class Teleports {
             // the world the player stands in needs no permission of its own, unless it leads somewhere else
             boolean leaves = worldName != null || !world.equals(asked);
             if (config.perWorldPermission && leaves && !(mayEnter(player, asked) && mayEnter(player, world))) {
-                tell(player, "no-world-permission", "world", world.getName());
+                tell(player, "no-world-permission", "world", (mayEnter(player, asked) ? world : asked).getName());
                 return;
             }
-            if (!config.isEnabled(asked.getName()) || !config.isEnabled(world.getName())) {
+            if (!config.isEnabled(asked) || !config.isEnabled(world)) {
                 tell(player, "world-disabled", "world", asked.getName());
                 return;
             }
@@ -117,7 +127,8 @@ public final class Teleports {
         }
         boolean cooldown = !forced && rules.cooldown() > 0 && !player.hasPermission("rtpie.bypass.cooldown");
         if (cooldown) {
-            long left = plugin.cooldowns().remaining(player.getUniqueId(), rules.cooldown());
+            long pause = pauses.getOrDefault(player.getUniqueId(), 0L) - System.currentTimeMillis();
+            long left = Math.max(pause, plugin.cooldowns().remaining(player.getUniqueId(), rules.cooldown()));
             if (left > 0) {
                 tell(player, "cooldown", "time", TimeFormat.format(left));
                 return;
@@ -131,25 +142,33 @@ public final class Teleports {
         }
 
         Journey journey = new Journey(player, world, rules, cost, cooldown);
+        Journey other = journeys.get(player.getUniqueId());
+        if (forced && other != null && other.cancellable) drop(other);
         if (journeys.putIfAbsent(player.getUniqueId(), journey) != null) {
             tell(player, "already-teleporting");
             return;
         }
 
         // the search starts right away, so the delay hides most of it
-        CompletableFuture<SpotFinder.Result> search = (biome == null ? plugin.cache().take(world, rules.search(), journey.start)
-                : plugin.finder().findBiome(world, rules.search(), biome, journey.start)).orTimeout(60, TimeUnit.SECONDS);
+        CompletableFuture<SpotFinder.Result> search = biome == null ? plugin.cache().take(world, rules.search(), journey.start)
+                : plugin.finder().findBiome(world, rules.search(), biome, journey.start);
+        journey.search = search;
+        journey.keeps = biome == null && plugin.cache().keeps(world, rules.search());
         if (forced || rules.delay() == 0 || player.hasPermission("rtpie.bypass.delay")) {
             landWhenFound(journey, search);
             return;
         }
+        journey.cancellable = true;
         tell(player, "delay-start", "seconds", String.valueOf(rules.delay()));
-        journey.countdown = player.getScheduler().runAtFixedRate(plugin, task -> countDown(journey, search), null,
+        // the server gives up on the task of a player who stays dead
+        journey.countdown = player.getScheduler().runAtFixedRate(plugin, task -> countDown(journey, search), () -> drop(journey),
                 COUNTDOWN_TICKS, COUNTDOWN_TICKS);
+        if (journey.countdown == null) drop(journey); // they are leaving
     }
 
-    private static boolean mayEnter(Player player, World world) {
-        return player.hasPermission("rtpie.world.*") || player.hasPermission("rtpie.world." + world.getName());
+    public static boolean mayEnter(Permissible player, World world) {
+        String permission = "rtpie.world." + world.getName();
+        return player.isPermissionSet(permission) ? player.hasPermission(permission) : player.hasPermission("rtpie.world.*");
     }
 
     private void countDown(Journey journey, CompletableFuture<SpotFinder.Result> search) {
@@ -183,32 +202,54 @@ public final class Teleports {
         if (countdown != null) countdown.cancel();
     }
 
-    /** Stops a teleport that is still in its delay. Does nothing if there is none. */
+    /** Stops a teleport that had a delay and has not left yet. Does nothing if there is none. */
     public void cancel(Player player, String reason) {
         Journey journey = journeys.get(player.getUniqueId());
-        if (journey == null || journey.countdown == null) return;
-        stopCountdown(journey);
-        journeys.remove(player.getUniqueId(), journey);
+        if (journey == null || !journey.cancellable) return;
+        if (!journey.keeps) pauses.put(player.getUniqueId(), System.currentTimeMillis() + PAUSE_MILLIS);
+        drop(journey);
         tell(player, reason);
+    }
+
+    /** Ends a journey that did not get anywhere. Its spot goes to the next player. */
+    private void drop(Journey journey) {
+        stopCountdown(journey);
+        end(journey);
+        CompletableFuture<SpotFinder.Result> search = journey.search;
+        journey.search = null;
+        if (search == null) return;
+        if (!journey.keeps) {
+            search.cancel(false);
+            return;
+        }
+        search.thenAccept(result -> giveBack(journey, result));
+    }
+
+    private void giveBack(Journey journey, SpotFinder.Result result) {
+        plugin.cache().giveBack(journey.world, journey.rules.search(), result);
     }
 
     /** The player left. Whatever is still running for them finds its journey gone and stops. */
     public void forget(Player player) {
-        Journey journey = journeys.remove(player.getUniqueId());
-        if (journey != null) stopCountdown(journey);
+        Journey journey = journeys.get(player.getUniqueId());
+        if (journey != null) drop(journey);
         landings.remove(player.getUniqueId());
+        pauses.values().removeIf(until -> until < System.currentTimeMillis()); // rejoining does not end one
     }
 
     private void landWhenFound(Journey journey, CompletableFuture<SpotFinder.Result> search) {
         search.whenComplete((result, error) -> onPlayerThread(journey.player, () -> {
             if (journeys.get(journey.player.getUniqueId()) != journey) return;
+            journey.cancellable = false;
+            journey.search = null;
             boolean leaving = false;
             try {
-                if (error != null) plugin.getLogger().log(Level.WARNING, "The search for " + journey.player.getName() + " broke", error);
+                if (error != null) plugin.getLogger().log(Level.WARNING, "The search for " + journey.player.getName() + " failed", error);
                 if (error != null || result.spot() == null) tell(journey.player, "failed");
                 else leaving = leave(journey, result.spot().clone());
+                if (error == null && !leaving && journey.keeps) giveBack(journey, result);
             } catch (RuntimeException problem) {
-                plugin.getLogger().log(Level.WARNING, "The teleport of " + journey.player.getName() + " broke", problem);
+                plugin.getLogger().log(Level.WARNING, "The teleport of " + journey.player.getName() + " failed", problem);
             } finally {
                 if (!leaving) end(journey);
             }
@@ -234,6 +275,7 @@ public final class Teleports {
         }
 
         player.leaveVehicle();
+        player.eject(); // a player who carries someone cannot be teleported
         Location from = player.getLocation();
         player.teleportAsync(destination).whenComplete((moved, error) -> {
             if (error == null && moved) {
@@ -271,8 +313,9 @@ public final class Teleports {
         if (!journey.rules.commands().isEmpty()) {
             Bukkit.getGlobalRegionScheduler().execute(plugin, () -> {
                 for (String command : journey.rules.commands()) {
-                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command.replace("%player%", player.getName())
+                    boolean known = Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command.replaceFirst("^/", "").replace("%player%", player.getName())
                             .replace("%world%", place[1]).replace("%x%", place[3]).replace("%y%", place[5]).replace("%z%", place[7]));
+                    if (!known) plugin.getLogger().warning("config.yml: commands: there is no command '" + command + "'");
                 }
             });
         }

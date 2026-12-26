@@ -25,16 +25,28 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
-/** RTPie: random teleports. This class starts the parts and hands them to each other. */
 public class RTPiePlugin extends JavaPlugin {
 
+    private static final Pattern TOP_LEVEL = Pattern.compile("^([\\w-]+):");
+
     private volatile Config config = Config.builtIn();
+    /** What was wrong in config.yml when it was last read. */
+    private List<String> problems = List.of();
     private Messages messages;
     private Cooldowns cooldowns;
     private Claims claims;
@@ -48,10 +60,11 @@ public class RTPiePlugin extends JavaPlugin {
         cooldowns = new Cooldowns(getDataPath().resolve("cooldowns.txt"), getLogger());
         claims = new Claims(getLogger());
         finder = new SpotFinder(this, claims);
-        cache = new SpotCache(this, finder);
+        cache = new SpotCache(this, finder, getDataPath().resolve("spots.txt"));
         teleports = new Teleports(this);
 
         cooldowns.load();
+        cache.load();
         if (!reload()) {
             // guessing could send players into a world the owner turned off
             getLogger().severe("RTPie is not starting. Fix the file and restart the server.");
@@ -64,6 +77,7 @@ public class RTPiePlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new RTPieListener(this), this);
         if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) new Placeholders(this).register();
         loadTables();
+        new Stats(this, () -> config.stats, this::uses).start();
         Bukkit.getAsyncScheduler().runAtFixedRate(this, task -> cooldowns.save(config.longestCooldown()), 30, 30, TimeUnit.SECONDS);
     }
 
@@ -86,7 +100,10 @@ public class RTPiePlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
-        if (cache != null) cache.stop();
+        if (cache != null) {
+            cache.save();
+            cache.stop();
+        }
         if (cooldowns != null) cooldowns.save(config.longestCooldown());
     }
 
@@ -100,15 +117,31 @@ public class RTPiePlugin extends JavaPlugin {
         YamlConfiguration newMessages = read("messages.yml");
         if (newConfig == null || newMessages == null) return false;
 
-        List<String> problems = new ArrayList<>();
+        List<String> problems = new ArrayList<>(repeated("config.yml"));
         config = new Config(newConfig, problems);
         for (String world : config.namedWorlds()) {
             // these two are in the file from the start, and a server without them is not a mistake
             if (Bukkit.getWorld(world) == null && !world.equals("world_nether") && !world.equals("world_the_end")) {
-                problems.add("there is no world '" + world + "' at the moment");
+                problems.add("a setting names the world '" + world + "', which is not there at the moment");
             }
         }
         problems.forEach(problem -> getLogger().warning("config.yml: " + problem));
+        this.problems = problems;
+        // the economy may start after this plugin
+        Bukkit.getGlobalRegionScheduler().runDelayed(this, task -> {
+            if (config.hasCost() && money() == null) getLogger().warning("config.yml: teleports cost money, but there is no Vault with an economy, so they are free");
+        }, 20);
+
+        for (World world : Bukkit.getWorlds()) {
+            if (world.getEnvironment() == World.Environment.THE_END && !config.isListed(world)) {
+                getLogger().info("There are no random teleports in " + world.getName() + ", because players could skip the stronghold. "
+                        + "To have them, list it below worlds in config.yml like world_the_end, with enabled: true.");
+            }
+        }
+
+        if (!newConfig.isSet("stats")) {
+            getLogger().info("RTPie counts servers and players for its website. What it sends is in the README. To turn it off, add this to config.yml: stats: false");
+        }
 
         messages.use(newMessages);
         claims.load();
@@ -117,10 +150,24 @@ public class RTPiePlugin extends JavaPlugin {
         return true;
     }
 
+    /** YAML only keeps the last of two sections with the same name, without a word. */
+    private List<String> repeated(String name) {
+        try {
+            // not Files.lines(), which stops at a letter that was not saved as UTF-8
+            Stream<String> lines = new String(Files.readAllBytes(getDataPath().resolve(name)), StandardCharsets.UTF_8).lines();
+            Set<String> seen = new HashSet<>();
+            return lines.map(TOP_LEVEL::matcher).filter(Matcher::find).map(line -> line.group(1)).filter(key -> !seen.add(key)).distinct()
+                    .map(key -> key + ": is in the file more than once, only the last one counts. Move everything below one of them").toList();
+        } catch (IOException e) {
+            return List.of(); // it could be read a moment ago
+        }
+    }
+
     private @Nullable YamlConfiguration read(String name) {
         File file = new File(getDataFolder(), name);
         if (!file.exists()) saveResource(name, false);
         YamlConfiguration yaml = new YamlConfiguration();
+        if (name.equals("config.yml")) yaml.options().pathSeparator('\u001f'); // the name of a world can have a dot
         try {
             yaml.load(file);
             return yaml;
@@ -130,9 +177,23 @@ public class RTPiePlugin extends JavaPlugin {
         }
     }
 
+    /** For the statistics: which parts of the plugin this server needs. */
+    private List<String> uses() {
+        List<String> uses = new ArrayList<>(claims.names().stream().map(name -> name.toLowerCase(Locale.ROOT)).toList());
+        if (money() != null && config.hasCost()) uses.add("cost");
+        if (config.respawn) uses.add("respawn");
+        if (config.firstJoin) uses.add("first-join");
+        if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) uses.add("placeholderapi");
+        return uses;
+    }
+
     /** The settings in use. A reload replaces them, so take them once and use that for everything that belongs together. */
     public Config config() {
         return config;
+    }
+
+    public List<String> problems() {
+        return problems;
     }
 
     public Messages messages() {
@@ -176,11 +237,16 @@ public class RTPiePlugin extends JavaPlugin {
     /** The biomes a player can ask for in the world that a teleport from this one leads to. */
     public List<NamespacedKey> biomes(World from, Player player) {
         World world = Bukkit.getWorld(config.destination(from.getName()));
-        return world == null ? List.of() : finder.biomes(world, config.rules(world.getName(), player).search());
+        return world == null || !config.isEnabled(world) ? List.of() : finder.biomes(world, config.rules(world.getName(), player).search());
     }
 
     /** The worlds players can name in a command. */
-    public List<String> openWorlds() {
-        return Bukkit.getWorlds().stream().map(World::getName).filter(config::isEnabled).toList();
+    public List<World> openWorlds() {
+        return Bukkit.getWorlds().stream().filter(config::isEnabled).toList();
+    }
+
+    /** 10000000 instead of 1.0E7. */
+    public static String plain(double number) {
+        return BigDecimal.valueOf(number).stripTrailingZeros().toPlainString();
     }
 }

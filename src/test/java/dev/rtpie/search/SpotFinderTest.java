@@ -114,7 +114,7 @@ class SpotFinderTest {
     void anotherPlaceInTheSameChunkIsTriedFirst() {
         world.generatorSaysOcean = (x, z) -> 0;
         world.ocean = (x, z) -> (z & 15) < 11 ? 1 : 0; // some land in every chunk
-        for (int i = 0; i < 100; i++) assertNotNull(find(rules(0, 2000, Set.of())).spot());
+        for (int i = 0; i < 100; i++) assertNotNull(find(rules(0, 1999, Set.of())).spot()); // no chunk with only its edge inside
         assertEquals(100, world.chunksLoaded);
     }
 
@@ -144,7 +144,7 @@ class SpotFinderTest {
     }
 
     @Test
-    void nothingOutsideTheBorderIsLoaded() {
+    void aRingOutsideTheBorderFallsBackToTheInside() {
         world.getWorldBorder().setCenter(0, 0);
         world.getWorldBorder().setSize(200);
         SpotFinder.Result result = find(rules(5_000, 10_000, Set.of()));

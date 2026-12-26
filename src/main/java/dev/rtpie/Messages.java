@@ -23,8 +23,8 @@ import java.util.regex.Pattern;
 public final class Messages {
 
     private static final MiniMessage MINI = MiniMessage.miniMessage();
-    private static final Pattern HEX = Pattern.compile("&#([0-9a-fA-F]{6})");
-    private static final Pattern CODE = Pattern.compile("&([0-9a-fk-orA-FK-OR])");
+    private static final Pattern HEX = Pattern.compile("[&§]#([0-9a-fA-F]{6})");
+    private static final Pattern CODE = Pattern.compile("[&§]([0-9a-fk-orA-FK-OR])");
     private static final Map<Character, String> TAGS = Map.ofEntries(
             Map.entry('0', "black"), Map.entry('1', "dark_blue"), Map.entry('2', "dark_green"), Map.entry('3', "dark_aqua"),
             Map.entry('4', "dark_red"), Map.entry('5', "dark_purple"), Map.entry('6', "gold"), Map.entry('7', "gray"),
@@ -57,8 +57,9 @@ public final class Messages {
     /** Turns old style codes into MiniMessage tags. */
     public static String convertLegacy(String text) {
         String result = HEX.matcher(text).replaceAll("<#$1>");
-        return CODE.matcher(result).replaceAll(match -> Matcher.quoteReplacement(
+        result = CODE.matcher(result).replaceAll(match -> Matcher.quoteReplacement(
                 "<" + TAGS.get(Character.toLowerCase(match.group(1).charAt(0))) + ">"));
+        return result.replace("§", ""); // MiniMessage refuses a text that still has one
     }
 
     /** {@code pairs} are placeholder names and values: "world", "nether", "time", "5s". */

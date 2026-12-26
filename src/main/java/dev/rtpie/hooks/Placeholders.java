@@ -44,7 +44,7 @@ public final class Placeholders extends PlaceholderExpansion {
     public @Nullable String onPlaceholderRequest(@Nullable Player player, @NotNull String name) {
         if (player == null) return "";
         Rules rules = plugin.config().rules(plugin.config().destination(player.getWorld().getName()), player);
-        if (name.equals("cost")) return String.valueOf(rules.cost());
+        if (name.equals("cost")) return RTPiePlugin.plain(rules.cost());
         long left = plugin.cooldowns().remaining(player.getUniqueId(), rules.cooldown());
         return switch (name) {
             case "cooldown" -> String.valueOf((left + 999) / 1000);

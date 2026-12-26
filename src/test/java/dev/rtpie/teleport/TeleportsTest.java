@@ -1,16 +1,24 @@
 package dev.rtpie.teleport;
 
+import com.google.common.base.Function;
 import dev.rtpie.RTPiePlugin;
 import dev.rtpie.TestServer;
 import dev.rtpie.api.RTPiePreTeleportEvent;
 import dev.rtpie.api.RTPieTeleportEvent;
+import dev.rtpie.search.SpotCache;
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.damage.DamageType;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
+import org.bukkit.event.entity.EntityDamageEvent.DamageModifier;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.ServicePriority;
 import org.junit.jupiter.api.AfterEach;
@@ -20,8 +28,12 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 
 import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -70,7 +82,7 @@ class TeleportsTest {
     }
 
     @Test
-    void itWorksWithoutAnySetUp() {
+    void theDefaultsTeleportAPlayer() {
         player.performCommand("rtp");
         assertTrue(player.messages().contains("Teleporting in 3 seconds"));
         seconds(2);
@@ -183,6 +195,193 @@ class TeleportsTest {
         world.ground = Material.STONE;
         player.performCommand("rtp");
         assertTrue(hasMoved());
+    }
+
+    private int ready() {
+        return plugin.cache().size(world, plugin.config().rules("world", null).search());
+    }
+
+    @Test
+    void aCancelledTeleportGivesItsSpotBack() {
+        seconds(20);
+        assertEquals(5, ready());
+        int before = world.chunksLoaded;
+        for (int i = 0; i < 60; i++) {
+            player.performCommand("rtp");
+            assertTrue(player.messages().contains("Teleporting in"));
+            player.teleport(start.clone().add(i % 2 == 0 ? 2 : 0, 0, 0));
+            seconds(1);
+            assertTrue(player.messages().contains("you moved"));
+        }
+        // a ready spot is looked at again, which loads the 3 x 3 chunks around it. One spot was found while the first was out,
+        // with 7 x 7 chunks
+        assertTrue(world.chunksLoaded - before <= 60 * 10 + 1 + 49, "chunks " + (world.chunksLoaded - before));
+        player.performCommand("rtp");
+        player.disconnect();
+        assertTrue(ready() >= 5);
+    }
+
+    @Test
+    void aSearchThatNobodyElseCanUseIsFollowedByAPause() {
+        config("defaults: { center: player }");
+        player.performCommand("rtp");
+        player.messages();
+        player.simulateDamage(1, server.join("Alex"));
+        player.messages();
+        player.performCommand("rtp");
+        String answer = player.messages();
+        assertTrue(answer.contains("again in 10s") || answer.contains("again in 9s"), answer);
+    }
+
+    @Test
+    void aReloadAndARestartKeepTheSpots() {
+        seconds(20);
+        config("defaults: { cooldown: 10 }");
+        assertEquals(5, ready());
+        plugin.cache().save();
+        plugin.cache().stop();
+        SpotCache next = new SpotCache(plugin, plugin.finder(), plugin.getDataPath().resolve("spots.txt"));
+        next.load();
+        next.restart(); // as when the plugin starts
+        next.stop();
+        next.restart();
+        assertEquals(5, next.size(world, plugin.config().rules("world", null).search()));
+        assertFalse(Files.exists(plugin.getDataPath().resolve("spots.txt")));
+
+        config("defaults: { radius: { max: 900 } }"); // another area needs other spots
+        assertEquals(0, ready());
+    }
+
+    @Test
+    void theLandAroundReadySpotsIsGenerated() {
+        config("ready-spots: 2");
+        world.chunksLoaded = 0;
+        seconds(20);
+        assertEquals(2, ready());
+        assertTrue(world.chunksLoaded >= 2 * 49, world.chunksLoaded + " chunks");
+        int all = world.chunksLoaded;
+        seconds(20);
+        assertEquals(all, world.chunksLoaded); // once for each spot
+    }
+
+    @Test
+    void aGeneratorThatThrowsStopsNothing() {
+        config("defaults: { delay: 0 }\nready-spots: 1");
+        world.generatorSaysOcean = (x, z) -> {
+            throw new IllegalStateException("on purpose");
+        };
+        seconds(10);
+        player.performCommand("rtp");
+        assertTrue(player.messages().contains("no safe place"));
+        world.generatorSaysOcean = (x, z) -> 0;
+        player.performCommand("rtp");
+        assertTrue(hasMoved());
+        seconds(200);
+        assertEquals(1, ready());
+    }
+
+    @Test
+    void onlyAFewSearchesRunAtOnceAndLeavingEndsOne() {
+        config("defaults: { delay: 0, center: player }");
+        CompletableFuture<Chunk> chunk = world.chunk = new CompletableFuture<>();
+        world.chunksLoaded = 0;
+        List<TestServer.TestPlayer> players = new ArrayList<>();
+        for (int i = 0; i < 50; i++) players.add(server.join("Player" + i));
+        players.forEach(one -> one.performCommand("rtp"));
+        int running = world.chunksLoaded;
+        assertTrue(running < 50, "running " + running);
+        players.getFirst().disconnect();
+        assertEquals(running + 1, world.chunksLoaded); // the next one had its turn
+        world.chunk = CompletableFuture.completedFuture(null);
+        chunk.complete(null);
+        seconds(1);
+        for (TestServer.TestPlayer one : players.subList(1, 50)) assertTrue(one.messages().contains("Teleported to"));
+    }
+
+    @Test
+    @SuppressWarnings({"deprecation", "removal"})
+    void extraHeartsDoNotHideAHit() {
+        player.performCommand("rtp");
+        TestServer.TestPlayer alex = server.join("Alex");
+        hit(alex, DamageModifier.RESISTANCE).callEvent();
+        assertFalse(player.messages().contains("you got hurt")); // nothing of it is left
+        hit(alex, DamageModifier.ABSORPTION).callEvent();
+        assertTrue(player.messages().contains("you got hurt"));
+    }
+
+    /** One that would take 7, if something did not take all of it. */
+    @SuppressWarnings({"deprecation", "removal"})
+    private EntityDamageByEntityEvent hit(TestServer.TestPlayer by, DamageModifier taken) {
+        Map<DamageModifier, Double> parts = new EnumMap<>(Map.of(DamageModifier.BASE, 7.0, taken, -7.0));
+        Map<DamageModifier, Function<? super Double, Double>> functions = new EnumMap<>(Map.of(DamageModifier.BASE, x -> -0.0,
+                taken, x -> -7.0));
+        EntityDamageByEntityEvent hit = new EntityDamageByEntityEvent(by, player, DamageCause.ENTITY_ATTACK, DamageSource.builder(
+                DamageType.PLAYER_ATTACK).withDirectEntity(by).withCausingEntity(by).build(), parts, functions, false);
+        assertEquals(0, hit.getFinalDamage());
+        return hit;
+    }
+
+    @Test
+    void aHitCountsWhileThePlaceIsStillSearchedFor() {
+        config("defaults: { delay: 1 }\nready-spots: 0");
+        world.chunk = new CompletableFuture<>();
+        player.performCommand("rtp");
+        seconds(3);
+        player.simulateDamage(1, server.join("Alex"));
+        world.chunk.complete(null);
+        seconds(1);
+        assertFalse(hasMoved());
+    }
+
+    @Test
+    void anAdminGoesBeforeATeleportInItsDelay() {
+        server.addFlatWorld("arena");
+        player.performCommand("rtp");
+        server.dispatchCommand(server.getConsoleSender(), "rtpie send Steve arena");
+        seconds(1);
+        assertEquals("arena", player.getWorld().getName());
+    }
+
+    @Test
+    void cavesAreBelowTheGround() {
+        config("defaults: { delay: 0 }\nready-spots: 0\nworlds: { world: { search: cave } }");
+        player.performCommand("rtp");
+        assertTrue(player.messages().contains("no safe place")); // a flat world of solid ground has none
+        TestServer.FlatWorld nether = server.addFlatWorld("nether");
+        nether.setEnvironment(World.Environment.NETHER);
+        config("worlds: { nether: { y: { max: 30 } } }");
+        String area = plugin.finder().describeArea(nether, plugin.config().rules("nether", null).search(), null);
+        assertTrue(area.endsWith("to 30"), area);
+    }
+
+    @Test
+    void aFileThatIsNotUtf8StopsNothing() throws IOException {
+        Files.write(plugin.getDataPath().resolve("config.yml"), "ready-spots: 2 # f\u00fcr alle\n".getBytes(StandardCharsets.ISO_8859_1));
+        assertTrue(plugin.reload());
+        assertEquals(2, plugin.config().readySpots);
+    }
+
+    @Test
+    void sectionSignsAreColoursToo() throws IOException {
+        Files.writeString(plugin.getDataPath().resolve("messages.yml"), "prefix: \"§7[§#ff0000RTP] §\"\n");
+        assertTrue(plugin.reload());
+        player.performCommand("rtp");
+        assertTrue(player.messages().contains("[RTP] Teleporting in"));
+    }
+
+    @Test
+    void aWorldCanHaveADotInItsName() {
+        server.addFlatWorld("survival1.21");
+        config("worlds: { survival1.21: { cooldown: 5, radius: { max: 700 } } }");
+        assertEquals(5, plugin.config().rules("survival1.21", null).cooldown());
+        assertEquals(700, plugin.config().rules("survival1.21", null).search().maxRadius());
+        assertEquals(List.of(), plugin.problems());
+    }
+
+    @Test
+    void aSectionThatIsThereTwiceIsNamed() {
+        config("worlds: { world: { cooldown: 5 } }\nready-spots: 1\nworlds: { world: { delay: 1 } }");
+        assertTrue(plugin.problems().toString().contains("worlds: is in the file more than once"));
     }
 
     @Test

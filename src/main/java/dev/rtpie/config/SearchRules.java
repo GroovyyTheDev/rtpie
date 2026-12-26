@@ -5,6 +5,7 @@ import org.bukkit.World;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Where to look for a spot.
@@ -47,6 +48,12 @@ public record SearchRules(Shape shape, Center center, int centerX, int centerZ, 
         return new SearchRules(shape, center, centerX, centerZ, minRadius, maxRadius, minY, maxY, mode, Set.of(biome), blockedBiomes);
     }
 
+    /** What {@link #wants} depends on, always written the same way. */
+    public String describe() {
+        return mode + " " + new TreeSet<>(allowedBiomes.stream().map(NamespacedKey::toString).toList())
+                + " " + new TreeSet<>(blockedBiomes.stream().map(NamespacedKey::toString).toList());
+    }
+
     SearchRules with(Reader section) {
         Center newCenter = center;
         int x = centerX;
@@ -59,6 +66,9 @@ public record SearchRules(Shape shape, Center center, int centerX, int centerZ, 
             newCenter = section.choice("center", center, Center.SPAWN, Center.BORDER, Center.PLAYER);
         }
 
+        if (section.hasSection("center")) section.onlyKnows("center", "x", "z");
+        section.onlyKnows("radius", "min", "max");
+        section.onlyKnows("y", "min", "max");
         int min = section.whole("radius.min", minRadius, 0, MAX_RADIUS);
         int max = section.whole("radius.max", maxRadius, 1, MAX_RADIUS);
         if (min >= max) {
@@ -67,8 +77,16 @@ public record SearchRules(Shape shape, Center center, int centerX, int centerZ, 
             min = 0;
         }
 
+        Integer lowest = section.wholeOrAuto("y.min", minY);
+        Integer highest = section.wholeOrAuto("y.max", maxY);
+        if (lowest != null && highest != null && lowest > highest) {
+            section.problem("y", "min (" + lowest + ") is above max (" + highest + "), using auto for both");
+            lowest = null;
+            highest = null;
+        }
+
         return new SearchRules(section.choice("shape", shape, Shape.values()), newCenter, x, z, min, max,
-                section.wholeOrAuto("y.min", minY), section.wholeOrAuto("y.max", maxY),
+                lowest, highest,
                 section.choice("search", mode, Mode.values()),
                 section.biomes("allowed-biomes", allowedBiomes), section.biomes("blocked-biomes", blockedBiomes));
     }

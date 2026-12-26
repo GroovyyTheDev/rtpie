@@ -1,6 +1,7 @@
 package dev.rtpie.command;
 
 import dev.rtpie.RTPiePlugin;
+import dev.rtpie.teleport.Teleports;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
@@ -30,15 +31,17 @@ public final class RtpCommand implements TabExecutor {
             return true;
         }
         // the world can be left out: "/rtp desert"
-        boolean biomeFirst = args.length == 1 && Bukkit.getWorld(args[0]) == null && player.hasPermission("rtpie.biome");
-        String world = args.length > 0 && !biomeFirst ? args[0] : null;
-        String biome = biomeFirst ? args[0] : args.length > 1 ? args[1] : null;
-        plugin.teleports().request(player, world, biome, false);
+        if (args.length == 1 && Bukkit.getWorld(args[0]) == null && player.hasPermission("rtpie.biome")) {
+            plugin.teleports().request(player, null, args[0], false);
+        } else {
+            plugin.teleports().request(player, args.length > 0 ? args[0] : null, args.length > 1 ? args[1] : null, false);
+        }
         return true;
     }
 
     @Override
     public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
+        if (!sender.hasPermission("rtpie.use")) return List.of();
         List<String> options = new ArrayList<>();
         if (args.length == 1) options.addAll(worlds(sender));
         if (args.length <= 2 && sender instanceof Player player && player.hasPermission("rtpie.biome")) {
@@ -49,10 +52,7 @@ public final class RtpCommand implements TabExecutor {
     }
 
     private List<String> worlds(CommandSender sender) {
-        List<String> worlds = plugin.openWorlds();
-        if (plugin.config().perWorldPermission && !sender.hasPermission("rtpie.world.*")) {
-            worlds = worlds.stream().filter(world -> sender.hasPermission("rtpie.world." + world)).toList();
-        }
-        return worlds;
+        return plugin.openWorlds().stream().filter(world -> !plugin.config().perWorldPermission || Teleports.mayEnter(sender, world))
+                .map(World::getName).toList();
     }
 }

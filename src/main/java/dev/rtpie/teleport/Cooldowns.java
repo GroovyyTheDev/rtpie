@@ -1,6 +1,7 @@
 package dev.rtpie.teleport;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,7 +33,7 @@ public final class Cooldowns {
     public void load() {
         if (!Files.exists(file)) return;
         try {
-            for (String line : Files.readAllLines(file)) {
+            for (String line : new String(Files.readAllBytes(file), StandardCharsets.UTF_8).lines().toList()) {
                 int split = line.indexOf('=');
                 try {
                     lastUse.put(UUID.fromString(line.substring(0, split)), Long.parseLong(line.substring(split + 1).trim()));
@@ -52,6 +53,10 @@ public final class Cooldowns {
 
     long remaining(UUID player, int cooldownSeconds, long now) {
         Long last = lastUse.get(player);
+        if (last != null && last > now) { // the clock of the server was ahead
+            lastUse.replace(player, last, now);
+            last = now;
+        }
         return last == null ? 0 : Math.max(0, last + cooldownSeconds * 1000L - now);
     }
 

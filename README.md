@@ -3,14 +3,13 @@
 [![Build](https://github.com/GroovyyTheDev/rtpie/actions/workflows/build.yml/badge.svg)](https://github.com/GroovyyTheDev/rtpie/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Fast random teleports for Paper and Folia that work out of the box.
+Fast random teleports for Paper and Folia, with safe spots found in advance.
 
-Put the jar in `plugins`, start the server, and players can use `/rtp`. That is the whole setup.
+Put the jar in `plugins`, start the server, and players can use `/rtp`.
 
-- **Quick.** Safe spots are found in advance, one for every player online, so `/rtp` does not wait for a search. When it has to search, it generates as few chunks as it can.
-- **Safe.** Never in lava, water, leaves or a tree trunk, never outside the world border, and never in someone's claim (WorldGuard, GriefPrevention, GriefDefender, HuskClaims, HuskTowns, Lands, Residence, Towny).
-- **Clear.** Every setting can differ per world and per rank, and you only write what is different. A typo is named in the console, and `/rtpie info` shows what the settings work out to.
-- **Small.** One jar without dependencies. It sends nothing anywhere.
+- `/rtp` rarely has to wait for a search: safe spots are found in advance, one for every player online.
+- Players do not land in lava, water, leaves or a tree trunk, outside the world border, or in a claim of WorldGuard, GriefPrevention, GriefDefender, HuskClaims, HuskTowns, Lands, Residence or Towny.
+- Every setting of a teleport can differ per world and per rank. A typo is named in the console, and `/rtpie info` shows what the settings work out to.
 
 ## Install
 
@@ -69,9 +68,15 @@ What costs a server something is generating chunks. RTPie asks the world generat
 | Overworld, 32 at a time | 1.03 | 1.7 s | 64 spots in 24 s |
 | Nether caves, 8 at a time | 1.13 | 0.8 s | 32 spots in 5 s |
 
-Players rarely wait for that, because spots are found in advance. Chunks load on the server's worker threads, and no teleport makes the main thread wait. Reading a placeholder takes 0.4 µs, and saving 10,000 cooldowns 6 ms.
+Players rarely wait for that, because spots are found in advance, and the land around them is generated too. With `delay: 0`, a player is there after 0.05 s and sees the ground after 0.2 s. Without the land it was 3.2 s. Chunks load on the server's worker threads, and no teleport makes the main thread wait. Reading a placeholder takes 0.4 µs, and saving 10,000 cooldowns 6 ms.
 
-<sub>Median of three rounds on Paper 1.21.11 with a new world, ready spots turned off, Ryzen 5 5500, 1.5 GB heap. Run it yourself with [`bench/run.py`](bench/run.py).</sub>
+<sub>Median of three rounds with RTPie 1.1.0 on Paper 1.21.11 with a new world, ready spots turned off, Ryzen 5 5500, 1.5 GB heap. A search in 1.2.0 costs the same. The times for a ready spot are from 1.2.0 on a cloud server with 4 cores. Run the table yourself with [`bench/run.py`](bench/run.py).</sub>
+
+## Statistics
+
+Every 30 minutes RTPie sends the version of RTPie, Minecraft and Java, the server software, how many players are online, which of the claim plugins and options above are in use, and a random-looking number that tells servers apart. No names of players or worlds, and the address of the server is not stored. It shows how many servers use RTPie and what is worth working on. `stats: false` in `config.yml` turns it off, and so does turning off bStats for the whole server.
+
+Where to send it is in [`docs/stats-address.txt`](docs/stats-address.txt), which RTPie reads once a day. While that file is empty, nothing is sent.
 
 ## For developers
 

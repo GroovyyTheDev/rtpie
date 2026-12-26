@@ -90,7 +90,13 @@ final class RTPieListener implements Listener {
     void onDamage(EntityDamageEvent event) {
         if (!(event.getEntity() instanceof Player player)) return;
         if (plugin.teleports().isLandingDamage(player, event.getCause())) event.setCancelled(true);
-        else if (plugin.config().cancelOnDamage && event.getFinalDamage() > 0) plugin.teleports().cancel(player, "delay-cancelled-damage");
+        else if (plugin.config().cancelOnDamage && hurts(event)) plugin.teleports().cancel(player, "delay-cancelled-damage");
+    }
+
+    /** The final damage is 0 when the extra hearts of a golden apple take all of it. */
+    @SuppressWarnings("deprecation") // there is nothing else that tells
+    static boolean hurts(EntityDamageEvent event) {
+        return event.getFinalDamage() > 0 || event.getDamage(EntityDamageEvent.DamageModifier.ABSORPTION) < 0;
     }
 
     @EventHandler

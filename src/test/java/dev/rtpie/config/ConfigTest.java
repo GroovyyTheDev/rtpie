@@ -1,12 +1,14 @@
 package dev.rtpie.config;
 
 import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.NamespacedKey;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.world.WorldMock;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
@@ -56,7 +58,7 @@ class ConfigTest {
         assertEquals(builtIn.cancelOnMove, shipped.cancelOnMove);
         assertEquals(builtIn.firstJoin, shipped.firstJoin);
         assertEquals(builtIn.respawnRespectsBed, shipped.respawnRespectsBed);
-        assertFalse(shipped.isEnabled("world_the_end"));
+        assertFalse(shipped.isEnabled(world("world_the_end", World.Environment.THE_END)));
     }
 
     @Test
@@ -90,7 +92,7 @@ class ConfigTest {
     }
 
     @Test
-    void numbersCanBeWrittenAnyWay() throws Exception {
+    void numbersCanBeDecimalsOrQuoted() throws Exception {
         Config config = config("defaults: { cooldown: 50.0, delay: '7', cost: 1.5 }");
         assertEquals(50, config.rules("world", null).cooldown());
         assertEquals(7, config.rules("world", null).delay());
@@ -150,12 +152,46 @@ class ConfigTest {
         assertEquals("world", config.destination("LOBBY"));
         assertTrue(Set.of("a", "b").contains(config.destination("a")));
         assertEquals("unlisted", config.destination("unlisted"));
-        assertFalse(config.isEnabled("closed"));
-        assertTrue(config.isEnabled("unlisted"));
+        assertFalse(config.isEnabled(world("closed", World.Environment.NORMAL)));
+        assertTrue(config.isEnabled(world("unlisted", World.Environment.NORMAL)));
+    }
+
+    private static World world(String name, World.Environment environment) {
+        WorldMock world = new WorldMock();
+        world.setName(name);
+        world.setEnvironment(environment);
+        return world;
     }
 
     @Test
-    void theLongestCooldownLooksEverywhere() throws Exception {
-        assertEquals(900, config("defaults: { cooldown: 60 }\nworlds: { a: { cooldown: 500 } }\ngroups: { g: { cooldown: 900 } }").longestCooldown());
+    void anEndIsOffUntilItIsListedWhateverItsName() throws Exception {
+        World end = world("survival_the_end", World.Environment.THE_END);
+        assertFalse(config("").isEnabled(end));
+        assertTrue(config("worlds: { survival_the_end: { enabled: true } }").isEnabled(end));
+    }
+
+    @Test
+    void mistakesOneLevelDownAreNamedToo() throws Exception {
+        for (String text : List.of("defaults: { radius: { maxx: 3000 } }", "defaults: { radius: 1000 }", "defaults: { y: 80 }",
+                "defaults: { y: { min: 200, max: 100 } }", "defaults: { center: { x: 0, y: 0 } }", "cancel-delay-on: { moves: false }",
+                "respawn: { enable: true }", "worlds: [ world ]", "worlds: { world_nether: false }", "defaults: { allowed-biomes: [plain] }")) {
+            problems.clear();
+            config(text);
+            assertFalse(problems.isEmpty(), text);
+        }
+    }
+
+    @Test
+    void aSingleValueIsAListOfOne() throws Exception {
+        Config config = config("defaults: { allowed-biomes: desert, commands: say hi }\nunsafe-blocks: stone");
+        assertEquals(Set.of(NamespacedKey.minecraft("desert")), config.rules("world", null).search().allowedBiomes());
+        assertEquals(List.of("say hi"), config.rules("world", null).commands());
+        assertEquals(Set.of(Material.STONE), config.unsafeBlocks);
+        assertEquals(List.of(), problems);
+    }
+
+    @Test
+    void theLongestCooldownIncludesWorldsAndGroups() throws Exception {
+        assertEquals(900, config("defaults: { cooldown: 60 }\nworlds: { a: { cooldown: 500 } }\ngroups: { g: { cooldown: \"900\" } }").longestCooldown());
     }
 }

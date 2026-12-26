@@ -8,7 +8,7 @@ import org.bukkit.event.HandlerList;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Called when a safe spot was found and the player is about to be teleported (and charged).
+ * Called when a safe spot was found and the player is about to be charged and teleported.
  * Cancel it to stop the teleport, or change the destination.
  */
 public class RTPiePreTeleportEvent extends Event implements Cancellable {
@@ -16,11 +16,11 @@ public class RTPiePreTeleportEvent extends Event implements Cancellable {
 
     private final Player player;
     private Location destination;
-    private boolean cancelled = false;
+    private boolean cancelled;
 
     public RTPiePreTeleportEvent(Player player, Location destination) {
         this.player = player;
-        this.destination = destination;
+        this.destination = destination.clone();
     }
 
     public Player getPlayer() {

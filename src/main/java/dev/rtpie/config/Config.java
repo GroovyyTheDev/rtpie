@@ -1,6 +1,7 @@
 package dev.rtpie.config;
 
 import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -25,13 +26,13 @@ import java.util.stream.Stream;
 public final class Config {
 
     private static final List<String> KEYS = List.of("defaults", "worlds", "groups", "per-world-permission", "ready-spots",
-            "avoid-claims", "unsafe-blocks", "landing-protection", "cancel-delay-on", "first-join", "respawn", "sounds");
+            "avoid-claims", "unsafe-blocks", "landing-protection", "cancel-delay-on", "first-join", "respawn", "sounds", "stats");
     private static final List<String> WORLD_KEYS = Stream.concat(Stream.of("enabled", "redirect"), Rules.KEYS.stream()).toList();
 
     private record WorldEntry(boolean enabled, String redirect, Rules rules) {
     }
 
-    private record Group(String permission, ConfigurationSection section) {
+    private record Group(String permission, ConfigurationSection section, Rules rules) {
     }
 
     public final boolean perWorldPermission;
@@ -46,6 +47,7 @@ public final class Config {
     public final String firstJoinWorld;
     public final boolean respawn;
     public final boolean respawnRespectsBed;
+    public final boolean stats;
     public final String countdownSound;
     public final String arriveSound;
 
@@ -63,14 +65,23 @@ public final class Config {
         ConfigurationSection defaultSection = root.getConfigurationSection("defaults");
         defaults = defaultSection == null ? Rules.DEFAULT : rules(defaultSection, Rules.DEFAULT, Rules.KEYS, problems);
 
-        for (ConfigurationSection world : children(root, "worlds")) {
+        for (String key : List.of("defaults", "worlds", "groups")) {
+            if (reader.has(key) && !reader.hasSection(key)) reader.problem(key, "this does nothing, the settings go on lines of their own below it");
+        }
+        reader.onlyKnows("cancel-delay-on", "move", "damage");
+        reader.onlyKnows("first-join", "enabled", "world");
+        reader.onlyKnows("respawn", "enabled", "respect-bed");
+        reader.onlyKnows("sounds", "countdown", "arrive");
+
+        for (ConfigurationSection world : children(root, "worlds", problems)) {
             Rules rules = rules(world, defaults, WORLD_KEYS, problems);
             Reader section = new Reader(world, problems);
             worlds.put(world.getName(), new WorldEntry(section.flag("enabled", true), section.text("redirect", ""), rules));
         }
-        for (ConfigurationSection group : children(root, "groups")) {
-            rules(group, defaults, Rules.KEYS, problems); // the real rules depend on the world, this one is for the problems
-            groups.add(new Group("rtpie.group." + group.getName(), group));
+        for (ConfigurationSection group : children(root, "groups", problems)) {
+            // the real rules depend on the world, these are for the problems and the questions below
+            Rules rules = rules(group, defaults, Rules.KEYS, problems);
+            groups.add(new Group("rtpie.group." + group.getName(), group, rules));
         }
 
         perWorldPermission = reader.flag("per-world-permission", false);
@@ -89,6 +100,7 @@ public final class Config {
         firstJoinWorld = reader.text("first-join.world", "world");
         respawn = reader.flag("respawn.enabled", false);
         respawnRespectsBed = reader.flag("respawn.respect-bed", true);
+        stats = reader.flag("stats", true);
         countdownSound = reader.text("sounds.countdown", "");
         arriveSound = reader.text("sounds.arrive", "");
     }
@@ -100,12 +112,13 @@ public final class Config {
     }
 
     /** The named sections below a key. An entry without anything in it ("world: {}") counts too. */
-    private static List<ConfigurationSection> children(ConfigurationSection root, String key) {
+    private static List<ConfigurationSection> children(ConfigurationSection root, String key, List<String> problems) {
         ConfigurationSection parent = root.getConfigurationSection(key);
         if (parent == null) return List.of();
         List<ConfigurationSection> found = new ArrayList<>();
         for (String name : parent.getKeys(false)) {
             ConfigurationSection child = parent.getConfigurationSection(name);
+            if (child == null) new Reader(parent, problems).problem(name, "'" + parent.get(name) + "' does nothing here, its settings go on lines of their own below it");
             found.add(child != null ? child : parent.createSection(name));
         }
         return found;
@@ -131,10 +144,14 @@ public final class Config {
         return all;
     }
 
-    /** Worlds that are not listed work with the defaults. */
-    public boolean isEnabled(String world) {
-        WorldEntry entry = worlds.get(world);
-        return entry == null || entry.enabled;
+    /** Worlds that are not listed work with the defaults, but not the End: players could skip the stronghold. */
+    public boolean isEnabled(World world) {
+        WorldEntry entry = worlds.get(world.getName());
+        return entry == null ? world.getEnvironment() != World.Environment.THE_END : entry.enabled;
+    }
+
+    public boolean isListed(World world) {
+        return worlds.containsKey(world.getName());
     }
 
     /** The world a teleport in this world leads to. Follows a few steps, so chains work and circles end. */
@@ -162,8 +179,14 @@ public final class Config {
     public int longestCooldown() {
         int longest = defaults.cooldown();
         for (WorldEntry world : worlds.values()) longest = Math.max(longest, world.rules.cooldown());
-        for (Group group : groups) longest = Math.max(longest, group.section.getInt("cooldown"));
+        for (Group group : groups) longest = Math.max(longest, group.rules.cooldown());
         return longest;
+    }
+
+    /** Whether a teleport costs something for anyone. */
+    public boolean hasCost() {
+        return defaults.cost() > 0 || worlds.values().stream().anyMatch(world -> world.rules.cost() > 0)
+                || groups.stream().anyMatch(group -> group.rules.cost() > 0);
     }
 
     /** An empty file: the built-in values. */

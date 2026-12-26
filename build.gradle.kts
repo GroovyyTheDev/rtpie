@@ -75,6 +75,8 @@ tasks {
 
     jar {
         from("LICENSE")
+        // what it uses of the server has Mojang's names already, so Paper has nothing to remap when it starts
+        manifest { attributes("paperweight-mappings-namespace" to "mojang") }
     }
 
     runServer {

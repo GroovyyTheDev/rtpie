@@ -12,7 +12,7 @@ defaults:
     min: auto
     max: auto
   search: auto           # surface, cave, or auto: caves in the nether and the surface everywhere else
-  cooldown: 300          # seconds between two teleports
+  cooldown: 300          # seconds between two teleports, wherever they go. Operators do not have to wait
   delay: 3               # seconds to stand still first
   cost: 0                # needs Vault and an economy plugin
   free-fall: 0           # arrive this many blocks up in the air and fall down unharmed. Not in caves
@@ -44,8 +44,9 @@ groups:
 # When this is on, going to another world with "/rtp <world>" needs the permission rtpie.world.<world>.
 per-world-permission: false
 
-# How many safe spots to find in advance for every area, so /rtp does not have to search. 0 for none.
-# With more players online than this there is one for each of them, up to 50.
+# How many safe spots to find in advance for every area, so /rtp does not have to search, and players see the
+# land around them as soon as they arrive. 0 for none.
+# In worlds that players use, there is one for everyone online, up to 50.
 ready-spots: 5
 
 # Never land in a claim or region of WorldGuard, GriefPrevention, GriefDefender, HuskClaims, HuskTowns, Lands, Residence
@@ -71,9 +72,12 @@ first-join:
 # Send players somewhere random when they respawn after dying.
 respawn:
   enabled: false
-  respect-bed: true      # not those with a bed or respawn anchor
+  respect-bed: true      # players with a bed or respawn anchor go there as usual
 
 # Any sound of the game or a resource pack. Empty for none.
 sounds:
   countdown: block.note_block.hat
   arrive: entity.enderman.teleport
+
+# Tells the RTPie website every 30 minutes how many players are online and which versions run here. No names or addresses.
+stats: true

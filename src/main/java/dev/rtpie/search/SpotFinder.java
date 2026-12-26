@@ -13,13 +13,18 @@ import org.bukkit.World;
 import org.bukkit.generator.BiomeProvider;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Finds safe spots.
@@ -51,20 +56,30 @@ public final class SpotFinder {
      * @param spot   the block to stand in, or null if there was none
      * @param chunks how many chunks were loaded
      * @param misses how many places were turned down, and why
+     * @param land   whether the land around the spot is generated already
      */
-    public record Result(@Nullable Location spot, int chunks, Map<Miss, Integer> misses) {
+    public record Result(@Nullable Location spot, int chunks, Map<Miss, Integer> misses, boolean land) {
     }
 
+    /** More searches than this at once only slow each other down, so the others wait for their turn. */
+    private static final int MAX_SEARCHES = Math.max(4, Runtime.getRuntime().availableProcessors());
+    private static final int SECONDS_TO_SEARCH = 60;
     private static final int MAX_CHUNKS = 32;
     private static final int MAX_POINTS = 32;
     /** When a player asks for one biome. The rarest ones are at 3 in 10,000 places, and looking at 10,000 takes 0.1 s. */
     private static final int MAX_BIOME_POINTS = 10_000;
+    /** How far below the surface a cave starts. */
+    private static final int ROCK_ABOVE = 8;
     /** Every fourth block in both directions: 16 columns in a chunk. */
     private static final int STEP = 4;
     /** A teleport waits for all chunks up to this many blocks away. Further inside a chunk, that is only the one. */
     private static final int TELEPORT_MARGIN = 3;
+    /** How many chunks in each direction are generated around a ready spot. */
+    private static final int LAND_AROUND = 3;
     /** They lie below others, so a search on the surface never lands in them. */
-    private static final Set<String> CAVE_BIOMES = Set.of("lush_caves", "dripstone_caves", "deep_dark");
+    private static final Set<String> CAVE_BIOMES = Set.of("lush_caves", "dripstone_caves", "deep_dark", "sulfur_caves");
+    /** The air above it makes players sick. By name, because 1.21 does not have it. */
+    private static final String SULFUR = "POTENT_SULFUR";
 
     private static final Set<Material> ALWAYS_UNSAFE = EnumSet.of(Material.LAVA, Material.WATER, Material.BUBBLE_COLUMN,
             Material.SEAGRASS, Material.TALL_SEAGRASS, Material.KELP, Material.KELP_PLANT, Material.FIRE, Material.SOUL_FIRE,
@@ -75,6 +90,8 @@ public final class SpotFinder {
 
     private final RTPiePlugin plugin;
     private final Claims claims;
+    private final Queue<Search> waiting = new ConcurrentLinkedQueue<>();
+    private final AtomicInteger running = new AtomicInteger();
     private volatile Set<Material> unsafe = ALWAYS_UNSAFE;
 
     public SpotFinder(RTPiePlugin plugin, Claims claims) {
@@ -86,19 +103,20 @@ public final class SpotFinder {
         Set<Material> blocks = EnumSet.copyOf(ALWAYS_UNSAFE);
         for (Tag<Material> tag : List.of(Tag.LEAVES, Tag.FENCES, Tag.WALLS)) blocks.addAll(tag.getValues());
         blocks.addAll(plugin.config().unsafeBlocks);
+        Material sulfur = Material.getMaterial(SULFUR);
+        if (sulfur != null) blocks.add(sulfur);
         unsafe = blocks;
     }
 
     /**
-     * Looks for a spot. Can be called on any thread; the result can arrive on any thread.
+     * Looks for a spot. Can be called on any thread; the result can arrive on any thread. Whoever does not need the
+     * result any more can cancel it, and the search stops.
      *
      * @param player where the player stands, for rules that use it as the centre
      * @param urgent someone is waiting for it, so its chunks go before others
      */
     public CompletableFuture<Result> find(World world, SearchRules rules, @Nullable Location player, boolean urgent) {
-        Search search = new Search(world, rules, Area.of(world, rules, player), urgent, false);
-        search.next();
-        return search.result;
+        return start(new Search(world, rules, Area.of(world, rules, player), urgent, false));
     }
 
     /**
@@ -107,9 +125,37 @@ public final class SpotFinder {
      */
     public CompletableFuture<Result> findBiome(World world, SearchRules rules, NamespacedKey biome, @Nullable Location player) {
         SearchRules only = rules.onlyIn(biome);
-        Search search = new Search(world, only, Area.of(world, only, player), true, true);
-        search.next();
+        return start(new Search(world, only, Area.of(world, only, player), true, true));
+    }
+
+    /** Searches in the background do not count: there are never more than two, and nobody waits for them. */
+    private CompletableFuture<Result> start(Search search) {
+        if (search.urgent) {
+            waiting.add(search);
+            startWaiting();
+        } else {
+            search.start();
+        }
         return search.result;
+    }
+
+    private void startWaiting() {
+        while (!waiting.isEmpty()) {
+            if (running.incrementAndGet() > MAX_SEARCHES) {
+                running.decrementAndGet();
+                return;
+            }
+            Search search = waiting.poll();
+            if (search == null || search.result.isDone()) {
+                running.decrementAndGet();
+                continue;
+            }
+            search.result.whenComplete((result, error) -> {
+                running.decrementAndGet();
+                startWaiting();
+            });
+            search.start();
+        }
     }
 
     /** The biomes that {@link #findBiome} can find with these rules. */
@@ -146,6 +192,30 @@ public final class SpotFinder {
         return result;
     }
 
+    /**
+     * Generates the land around a spot, so whoever lands there sees it right away. Only for the background: other chunks
+     * go first. It ends without an error if a chunk cannot be generated, because the spot is as good without them.
+     */
+    public CompletableFuture<Void> generateAround(Location spot) {
+        return loadAround(spot, LAND_AROUND, false);
+    }
+
+    /** The chunks that the server needs before it shows the one with the spot. A teleport does not wait for them. */
+    public void loadFirst(Location spot) {
+        loadAround(spot, 1, true);
+    }
+
+    private static CompletableFuture<Void> loadAround(Location spot, int radius, boolean urgent) {
+        List<CompletableFuture<?>> chunks = new ArrayList<>();
+        for (int x = -radius; x <= radius; x++) {
+            for (int z = -radius; z <= radius; z++) {
+                chunks.add(spot.getWorld().getChunkAtAsync((spot.getBlockX() >> 4) + x, (spot.getBlockZ() >> 4) + z, true, urgent));
+            }
+        }
+        return CompletableFuture.allOf(chunks.toArray(CompletableFuture[]::new))
+                .orTimeout(SECONDS_TO_SEARCH, TimeUnit.SECONDS).exceptionally(error -> null);
+    }
+
     private final class Search {
         final World world;
         final SearchRules rules;
@@ -156,6 +226,8 @@ public final class SpotFinder {
         final CompletableFuture<Result> result = new CompletableFuture<>();
         final Map<Miss, Integer> misses = new EnumMap<>(Miss.class);
         int chunks = 0;
+        /** Where the biome of the point was looked up. In caves it depends on the height. */
+        int height;
 
         Search(World world, SearchRules rules, Area area, boolean urgent, boolean oneBiome) {
             this.world = world;
@@ -165,30 +237,35 @@ public final class SpotFinder {
             this.oneBiome = oneBiome;
         }
 
-        void next() {
-            if (!oneBiome) {
-                step();
-            } else if (plugin.isEnabled()) {
-                Bukkit.getAsyncScheduler().runNow(plugin, task -> {
-                    try {
-                        step();
-                    } catch (Throwable problem) {
-                        result.completeExceptionally(problem);
-                    }
-                });
-            }
+        void start() {
+            result.orTimeout(SECONDS_TO_SEARCH, TimeUnit.SECONDS);
+            next();
+        }
+
+        private void next() {
+            if (!oneBiome) step();
+            else if (plugin.isEnabled()) Bukkit.getAsyncScheduler().runNow(plugin, task -> step());
         }
 
         private void step() {
+            if (result.isDone()) return; // it took too long, or nobody needs it any more
+            try {
+                look();
+            } catch (Throwable problem) { // a world generator of another plugin can throw anything
+                result.completeExceptionally(problem);
+            }
+        }
+
+        private void look() {
             Area.Point point = chunks < MAX_CHUNKS ? pick() : null;
             if (point == null) {
-                result.complete(new Result(null, chunks, misses));
+                result.complete(new Result(null, chunks, misses, false));
                 return;
             }
             chunks++;
             withChunk(world, point.x() >> 4, point.z() >> 4, urgent, result, () -> {
                 Location spot = lookAround(point);
-                if (spot != null) result.complete(new Result(spot, chunks, misses));
+                if (spot != null) result.complete(new Result(spot, chunks, misses, false));
                 else next();
             });
         }
@@ -199,8 +276,6 @@ public final class SpotFinder {
          */
         private @Nullable Area.Point pick() {
             ThreadLocalRandom random = ThreadLocalRandom.current();
-            // high up, because a cave biome can lie below the surface that players land on
-            int y = area.caves() ? (area.minY() + area.maxY()) / 2 : world.getMaxHeight() - 1;
             Area.Point last = null;
             for (int i = 0; i < (oneBiome ? MAX_BIOME_POINTS : MAX_POINTS); i++) {
                 Area.Point point = area.random(random);
@@ -209,7 +284,9 @@ public final class SpotFinder {
                     continue;
                 }
                 last = point;
-                NamespacedKey biome = world.getComputedBiome(point.x(), y, point.z()).getKey();
+                // high up for the surface, because a cave biome can lie below where players land
+                height = area.caves() ? random.nextInt(area.minY(), area.maxY() + 1) : world.getMaxHeight() - 1;
+                NamespacedKey biome = world.getComputedBiome(point.x(), height, point.z()).getKey();
                 if (rules.wants(biome) && (area.caves() || !isMostlyUnsafe(biome) || rules.allowedBiomes().contains(biome))) return point;
                 miss(Miss.BIOME);
             }
@@ -258,11 +335,13 @@ public final class SpotFinder {
                 }
                 return Integer.MIN_VALUE;
             }
-            // from a random height, so players do not all end up on the lowest floor
-            int span = area.maxY() - area.minY() + 1;
-            int start = ThreadLocalRandom.current().nextInt(span);
+            // under the open sky is not in a cave; the nether has a roof
+            int highest = world.getEnvironment() == World.Environment.NETHER ? area.maxY()
+                    : Math.min(area.maxY(), world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES) - ROCK_ABOVE);
+            // up from the height with the right biome. It is a random one, so players do not all end up on the lowest floor
+            int span = highest - area.minY() + 1;
             for (int i = 0; i < span; i++) {
-                int y = area.minY() + (start + i) % span;
+                int y = area.minY() + (height - area.minY() + i) % span;
                 if (isSafe(world, x, y, z)) return y;
             }
             miss(Miss.UNSAFE);

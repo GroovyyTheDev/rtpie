@@ -18,26 +18,27 @@ import java.util.logging.Logger;
 public final class Claims {
 
     private final Logger logger;
-    private final Map<String, Predicate<Location>> checks = new ConcurrentHashMap<>();
+    private volatile Map<String, Predicate<Location>> checks = Map.of();
 
     public Claims(Logger logger) {
         this.logger = logger;
     }
 
     public void load() {
-        checks.clear();
-        add("WorldGuard", spot -> WorldGuardRegions.has(spot));
-        add("GriefPrevention", spot -> GriefPreventionClaims.has(spot));
-        add("HuskClaims", spot -> HuskClaims.has(spot));
-        add("HuskTowns", spot -> HuskTowns.has(spot));
-        add("Towny", spot -> Towny.has(spot));
-        add("Lands", spot -> Lands.has(spot));
-        add("Residence", spot -> Residences.has(spot));
-        add("GriefDefender", spot -> GriefDefenderClaims.has(spot));
+        Map<String, Predicate<Location>> found = new ConcurrentHashMap<>();
+        add(found, "WorldGuard", spot -> WorldGuardRegions.has(spot));
+        add(found, "GriefPrevention", spot -> GriefPreventionClaims.has(spot));
+        add(found, "HuskClaims", spot -> HuskClaims.has(spot));
+        add(found, "HuskTowns", spot -> HuskTowns.has(spot));
+        add(found, "Towny", spot -> Towny.has(spot));
+        add(found, "Lands", spot -> Lands.has(spot));
+        add(found, "Residence", spot -> Residences.has(spot));
+        add(found, "GriefDefender", spot -> GriefDefenderClaims.has(spot));
+        checks = found; // at once, because on Folia other threads are asking meanwhile
     }
 
-    private void add(String plugin, Predicate<Location> check) {
-        if (Bukkit.getPluginManager().isPluginEnabled(plugin)) checks.put(plugin, check);
+    private static void add(Map<String, Predicate<Location>> found, String plugin, Predicate<Location> check) {
+        if (Bukkit.getPluginManager().isPluginEnabled(plugin)) found.put(plugin, check);
     }
 
     /** The claim plugins that are being asked. */

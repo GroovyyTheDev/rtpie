@@ -47,9 +47,12 @@ record Area(boolean circle, int centerX, int centerZ, int minRadius, int maxRadi
         boolean caves = rules.inCaves(world.getEnvironment());
         // the nether is mostly lava below 32, and has a bedrock roof at its logical height
         int lowest = !caves ? world.getMinHeight() : nether ? 32 : world.getMinHeight() + 8;
-        int highest = caves ? world.getLogicalHeight() - 8 : world.getMaxHeight() - 2;
+        int highest = !caves ? world.getMaxHeight() - 2 : nether ? world.getMinHeight() + world.getLogicalHeight() - 8 : world.getSeaLevel();
         int minY = rules.minY() == null ? lowest : Math.max(world.getMinHeight() + 1, rules.minY());
         int maxY = rules.maxY() == null ? highest : Math.min(world.getMaxHeight() - 2, rules.maxY());
+        // "max: 30" in the nether: what the owner wrote counts, not the height that was worked out
+        if (minY > maxY && rules.minY() == null) minY = world.getMinHeight() + 1;
+        if (minY > maxY && rules.maxY() == null) maxY = world.getMaxHeight() - 2;
         if (minY > maxY) {
             minY = lowest;
             maxY = highest;

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -44,7 +45,7 @@ class CooldownsTest {
     }
 
     @Test
-    void aRestartChangesNothing() {
+    void cooldownsSurviveARestart() {
         Cooldowns before = cooldowns();
         before.start(player);
         before.save(30 * DAY);
@@ -56,6 +57,21 @@ class CooldownsTest {
     void aDamagedLineOnlyCostsThatLine() throws Exception {
         Files.writeString(file(), "garbage\n" + player + "=" + System.currentTimeMillis() + "\n" + UUID.randomUUID() + "=12x\n=\n");
         assertTrue(cooldowns().remaining(player, 60) > 0);
+    }
+
+    @Test
+    void aByteThatIsNoTextOnlyCostsItsLine() throws Exception {
+        Files.write(file(), new byte[] {'a', (byte) 0xff, '\n'});
+        Files.writeString(file(), player + "=" + System.currentTimeMillis() + "\n", StandardOpenOption.APPEND);
+        assertTrue(cooldowns().remaining(player, 60) > 0);
+    }
+
+    @Test
+    void aClockThatWasAheadLocksNobodyOut() throws Exception {
+        Files.writeString(file(), player + "=" + (System.currentTimeMillis() + 1000L * DAY * 1000) + "\n");
+        Cooldowns cooldowns = cooldowns();
+        assertTrue(cooldowns.remaining(player, 60) <= 60_000);
+        assertEquals(0, cooldowns.remaining(player, 60, System.currentTimeMillis() + 61_000));
     }
 
     @Test

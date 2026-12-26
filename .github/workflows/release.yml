@@ -1,6 +1,7 @@
 name: Release
 
-# Pushing the tag v1.0.0 releases version 1.0.0, with its part of CHANGELOG.md as the text.
+# The tag v1.0.0 releases version 1.0.0, with its part of CHANGELOG.md as the text. Push it, or publish a release with that
+# tag on the website, and this adds the jar and the text.
 on:
   push:
     tags: ['v*']
@@ -30,4 +31,9 @@ jobs:
           test -f "build/libs/$jar" || { echo "::error::The tag is $TAG, but gradle.properties has another version"; exit 1; }
           awk -v heading="## $version" '/^## /{found = index($0, heading) == 1; next} found' CHANGELOG.md > notes.md
           test -s notes.md || { echo "::error::CHANGELOG.md has nothing about $version"; exit 1; }
-          gh release create "$TAG" "build/libs/$jar" --verify-tag --title "RTPie $version" --notes-file notes.md
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "build/libs/$jar" --clobber
+            gh release edit "$TAG" --title "RTPie $version" --notes-file notes.md
+          else
+            gh release create "$TAG" "build/libs/$jar" --verify-tag --title "RTPie $version" --notes-file notes.md
+          fi

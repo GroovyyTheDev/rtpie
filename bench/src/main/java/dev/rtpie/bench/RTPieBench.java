@@ -24,7 +24,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
-import java.util.function.Consumer;
 
 /**
  * Runs every workload once the server is up, one after the other, writes bench-results.json and stops the server.
@@ -77,11 +76,11 @@ public final class RTPieBench extends JavaPlugin implements Listener {
         World overworld = Bukkit.getWorld("world");
         World nether = Bukkit.getWorld("world_nether");
         // the first searches warm the JVM up and are not reported
-        searches("warm-up", overworld, 16, 8, warm ->
+        searches("warm-up", overworld, 16, 8, () ->
                 idle(() ->
-                        searches("overworld, one at a time", overworld, 16, 1, a ->
-                                searches("overworld, 32 at once", overworld, 64, 32, b ->
-                                        searches("nether caves, 8 at once", nether, 32, 8, c -> {
+                        searches("overworld, one at a time", overworld, 16, 1, () ->
+                                searches("overworld, 32 at once", overworld, 64, 32, () ->
+                                        searches("nether caves, 8 at once", nether, 32, 8, () -> {
                                             placeholders();
                                             cooldownSave();
                                             finish();
@@ -101,7 +100,7 @@ public final class RTPieBench extends JavaPlugin implements Listener {
         }, 60L);
     }
 
-    private void searches(String name, World world, int total, int parallel, Consumer<Void> then) {
+    private void searches(String name, World world, int total, int parallel, Runnable then) {
         long[] took = new long[total];
         int[] state = new int[3]; // started, finished, found
         ticks.clear();
@@ -118,7 +117,7 @@ public final class RTPieBench extends JavaPlugin implements Listener {
                 if (state[0] < total) next[0].run();
                 else if (state[1] == total) {
                     report(name, total, state[2], took, now().since(start));
-                    Bukkit.getScheduler().runTaskLater(this, () -> then.accept(null), 40L);
+                    Bukkit.getScheduler().runTaskLater(this, () -> then.run(), 40L);
                 }
             }));
         };
