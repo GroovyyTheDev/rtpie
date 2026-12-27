@@ -1,6 +1,7 @@
 package dev.rtpie;
 
 import dev.rtpie.config.Config;
+import dev.rtpie.teleport.Teleports.Cause;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Tag;
@@ -83,7 +84,7 @@ final class RTPieListener implements Listener {
 
     /** A moment later, when the player has finished arriving. */
     private void sendSoon(Player player, String world, long ticks) {
-        player.getScheduler().execute(plugin, () -> plugin.teleports().request(player, world, null, true), null, ticks);
+        player.getScheduler().execute(plugin, () -> plugin.teleports().request(player, world, null, Cause.SERVER), null, ticks);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

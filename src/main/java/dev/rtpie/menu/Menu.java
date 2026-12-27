@@ -11,6 +11,7 @@ import dev.rtpie.hooks.Money;
 import dev.rtpie.hooks.Values;
 import dev.rtpie.menu.Layout.Goal;
 import dev.rtpie.menu.Layout.State;
+import dev.rtpie.teleport.Teleports.Cause;
 import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -127,11 +128,14 @@ final class Menu implements InventoryHolder {
         drawnPage = page;
     }
 
-    /** The worlds that no item is for. One that only leads to another is not a place of its own. */
+    /**
+     * The worlds that no item is for. One that only leads to another is not a place of its own, and one that is off in
+     * config.yml may be nothing that players should know about.
+     */
     private List<Goal> worlds() {
-        return plugin.openWorlds().stream().map(World::getName)
-                .filter(world -> plugin.config().destination(world).equalsIgnoreCase(world) && !layout.hasItemFor(world))
-                .map(world -> new Goal(world, null)).toList();
+        return Bukkit.getWorlds().stream().filter(world -> layout.everyWorld() || plugin.isOn(world) || plugin.isTurnedOff(world)).map(World::getName)
+                .filter(world -> layout.everyWorld() || plugin.config().destination(world).equalsIgnoreCase(world))
+                .filter(world -> !layout.hasItemFor(world)).map(world -> new Goal(world, null)).toList();
     }
 
     private @Nullable World asked(Goal goal) {
@@ -141,20 +145,25 @@ final class Menu implements InventoryHolder {
     /** The world that a click leads to, or null if there is none. */
     private @Nullable World world(Goal goal) {
         World asked = asked(goal);
-        World world = asked == null ? null : Bukkit.getWorld(plugin.config().destination(asked.getName()));
-        return world != null && plugin.config().isEnabled(asked) && plugin.config().isEnabled(world) ? world : null;
+        return asked == null || layout.everyWorld() ? asked : Bukkit.getWorld(plugin.config().destination(asked.getName()));
     }
 
     /** A biome that is not in the world has no item there, so one menu can have those of all worlds. */
     private boolean exists(Goal goal) {
         World world = world(goal);
-        return world != null && (goal.biome() == null || biomes.computeIfAbsent(world, one -> plugin.biomes(one, player)).contains(goal.biome()));
+        return world != null && (goal.biome() == null || biomes.computeIfAbsent(world, this::biomes).contains(goal.biome()));
+    }
+
+    private List<NamespacedKey> biomes(World world) {
+        return plugin.finder().biomes(world, plugin.config().rules(world.getName(), player).search());
     }
 
     private State state(Goal goal) {
         World asked = asked(goal);
         World world = world(goal);
-        if (asked == null || world == null || !plugin.teleports().mayGo(player, asked, world, goal.world() != null, goal.biome())) return State.LOCKED;
+        if (asked == null || world == null || !plugin.isOn(asked) || !plugin.isOn(world)) return State.CLOSED;
+        if (layout.everyWorld()) return State.UNLOCKED;
+        if (!plugin.teleports().mayGo(player, asked, world, goal.world() != null, goal.biome())) return State.LOCKED;
         return plugin.teleports().waiting(player, world) > 0 ? State.WAITING : State.UNLOCKED;
     }
 
@@ -300,7 +309,12 @@ final class Menu implements InventoryHolder {
             case RTP -> {
                 player.closeInventory();
                 NamespacedKey biome = goal == null ? null : goal.biome();
-                plugin.teleports().request(player, goal == null ? null : goal.world(), biome == null ? null : biome.toString(), false);
+                plugin.teleports().request(player, goal == null ? null : goal.world(), biome == null ? null : biome.toString(), Cause.PLAYER);
+            }
+            case TOGGLE -> {
+                World world = asked(goal == null ? new Goal(null, null) : goal);
+                if (!player.hasPermission("rtpie.admin")) plugin.messages().send(player, "no-permission");
+                else if (world != null) plugin.turn(player, world, !plugin.isOn(world));
             }
             case NEXT -> page = Math.min(page + 1, pages - 1);
             case PREVIOUS -> page = Math.max(page - 1, 0);

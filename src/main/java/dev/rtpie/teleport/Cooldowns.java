@@ -1,13 +1,12 @@
 package dev.rtpie.teleport;
 
+import dev.rtpie.TextFile;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -107,15 +106,7 @@ public final class Cooldowns {
         List<String> lines = new ArrayList<>(lastUse.size());
         lastUse.forEach((use, last) -> lines.add(use + "=" + last));
         try {
-            // into a second file first, so a crash halfway cannot damage the real one
-            Files.createDirectories(file.getParent());
-            Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.write(temporary, lines);
-            try {
-                Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
-            }
+            TextFile.write(file, lines);
         } catch (IOException e) {
             changed = true; // try again next time
             logger.log(Level.WARNING, "cooldowns.txt could not be saved, trying again in a moment", e);

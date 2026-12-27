@@ -25,6 +25,13 @@ places:
       - "<red>Locked"
     click_commands:
       - "[sound] entity.villager.no 0.5"
+  closed:
+    material: barrier
+    display_name: "<red>{title}"
+    lore:
+      - "<red>Closed at the moment"
+    click_commands:
+      - "[sound] entity.villager.no 0.5"
 
 items:
   plains: { biome: plains, slot: 10, material: grass_block }

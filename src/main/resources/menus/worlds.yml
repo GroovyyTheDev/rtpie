@@ -1,0 +1,42 @@
+# The menu of /rtpie worlds, to turn the random teleports in a world on or off. It takes effect right away, for everyone.
+# [toggle] only works for players with the permission rtpie.admin. rtp.yml explains the rest.
+
+menu_title: "Random teleports"
+size: 36
+# All worlds, also those that players cannot go to. They are either unlocked (on) or closed (off) here.
+every_world: true
+
+places:
+  slots: ["10-16", "19-25"]
+  unlocked:
+    display_name: "<green>{world}"
+    lore:
+      - "<gray>On"
+      - ""
+      - "<gray>Click to turn off"
+    click_commands:
+      - "[toggle]"
+      - "[sound] ui.button.click 0.5"
+  closed:
+    material: barrier
+    display_name: "<red>{world}"
+    lore:
+      - "<gray>Off, for everyone"
+      - ""
+      - "<gray>Click to turn on"
+
+items:
+  previous:
+    material: arrow
+    slot: 27
+    display_name: "<white>Previous page"
+    click_commands:
+      - "[previous]"
+      - "[sound] item.book.page_turn 0.5"
+  next:
+    material: arrow
+    slot: 35
+    display_name: "<white>Next page"
+    click_commands:
+      - "[next]"
+      - "[sound] item.book.page_turn 0.5"

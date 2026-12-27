@@ -21,12 +21,15 @@ defaults:
   commands: []           # run by the console afterwards, for example ["say %player% went to %x% %z%"]
 
 # Changes for one world. Write only what is different, everything else comes from the defaults.
+# Turned off means for everyone, also operators and "/rtpie send". "/rtpie disable <world>" and "/rtpie enable <world>" do
+# that without this file, and "/rtpie worlds" opens a menu for it.
 worlds:
   world_nether:
     radius:
       max: 1500
   world_the_end:
     enabled: false       # /rtp would let players skip the stronghold. The rest is ready for when you turn it on
+    permission: false    # true: only for players with rtpie.world.world_the_end, also when they are already there
     center: { x: 0, z: 0 }
     radius:
       min: 1500          # between the main island and here is nothing to stand on

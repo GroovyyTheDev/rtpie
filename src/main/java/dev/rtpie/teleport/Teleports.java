@@ -20,6 +20,7 @@ import org.bukkit.permissions.Permissible;
 import org.jetbrains.annotations.Nullable;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -42,10 +43,22 @@ public final class Teleports {
     private static final long TICK_NANOS = 50_000_000;
     private static final int LEAVING_PER_TICK = 2;
 
+    /** Who wants a teleport. Only {@link #PLAYER} needs permissions and has a cooldown, a cost and a delay. */
+    public enum Cause {
+        PLAYER,
+        /** {@code /rtpie send}. */
+        SENT,
+        /** A first join or a respawn, if the owner wants that to be random. */
+        SERVER
+    }
+
     /** One teleport on its way. A player has at most one, and it ends by being taken out of {@link #journeys}. */
     private static final class Journey {
         final Player player;
+        final World asked;
+        /** Where {@link #asked} leads. */
         final World world;
+        final Cause cause;
         final Rules rules;
         final double cost;
         final boolean startsCooldown;
@@ -60,9 +73,11 @@ public final class Teleports {
         volatile @Nullable ScheduledTask countdown;
         int waited = 0;
 
-        Journey(Player player, World world, Rules rules, double cost, boolean startsCooldown) {
+        Journey(Player player, World asked, World world, Cause cause, Rules rules, double cost, boolean startsCooldown) {
             this.player = player;
+            this.asked = asked;
             this.world = world;
+            this.cause = cause;
             this.rules = rules;
             this.cost = cost;
             this.startsCooldown = startsCooldown;
@@ -91,9 +106,9 @@ public final class Teleports {
      *
      * @param worldName the world that was asked for, or null for the one the player is in
      * @param biomeName the biome that was asked for, or null for any
-     * @param forced    sent by an admin or the server: no permissions, cooldown, cost or delay
      */
-    public void request(Player player, @Nullable String worldName, @Nullable String biomeName, boolean forced) {
+    public void request(Player player, @Nullable String worldName, @Nullable String biomeName, Cause cause) {
+        boolean forced = cause != Cause.PLAYER;
         Config config = plugin.config();
         World asked = worldName == null ? player.getWorld() : Bukkit.getWorld(worldName);
         if (asked == null) {
@@ -112,14 +127,15 @@ public final class Teleports {
                 tell(player, "no-permission");
                 return;
             }
-            if (!mayGo(player, asked, world, worldName != null, biome)) {
-                tell(player, "no-world-permission", "world", (mayEnter(player, asked) ? world : asked).getName());
+            World forbidden = forbidden(player, asked, world, worldName != null);
+            if (forbidden != null) {
+                tell(player, "no-world-permission", "world", forbidden.getName());
                 return;
             }
-            if (!config.isEnabled(asked) || !config.isEnabled(world)) {
-                tell(player, "world-disabled", "world", asked.getName());
-                return;
-            }
+        }
+        if (isOff(player, asked, world, cause)) {
+            if (cause != Cause.SERVER) tell(player, "world-disabled", "world", asked.getName());
+            return;
         }
 
         Rules rules = config.rules(world.getName(), player);
@@ -139,7 +155,7 @@ public final class Teleports {
             return;
         }
 
-        Journey journey = new Journey(player, world, rules, cost, !forced && hasCooldown(player, rules));
+        Journey journey = new Journey(player, asked, world, cause, rules, cost, !forced && hasCooldown(player, rules));
         Journey other = journeys.get(player.getUniqueId());
         if (forced && other != null && other.cancellable) drop(other);
         if (journeys.putIfAbsent(player.getUniqueId(), journey) != null) {
@@ -171,9 +187,24 @@ public final class Teleports {
      * @param named whether the player named the world. The one they stand in needs no permission, unless it leads elsewhere
      */
     public boolean mayGo(Player player, World asked, World world, boolean named, @Nullable NamespacedKey biome) {
-        if (!player.hasPermission("rtpie.use") || biome != null && !mayChoose(player, biome)) return false;
-        boolean leaves = named || !world.equals(asked);
-        return !plugin.config().perWorldPermission || !leaves || mayEnter(player, asked) && mayEnter(player, world);
+        return player.hasPermission("rtpie.use") && (biome == null || mayChoose(player, biome)) && forbidden(player, asked, world, named) == null;
+    }
+
+    /** The one of the two worlds that a player has no permission for, or null if they can go. */
+    public @Nullable World forbidden(Permissible player, World asked, World world, boolean named) {
+        boolean leaves = plugin.config().perWorldPermission && (named || !world.equals(asked));
+        for (World one : List.of(asked, world)) {
+            if ((leaves || plugin.config().needsPermission(one)) && !mayEnter(player, one)) return one;
+        }
+        return null;
+    }
+
+    /**
+     * Whether nobody can go there, because one of the two worlds is off. The server still spreads players over the world
+     * they join or respawn in, which gets nobody into a world that is off.
+     */
+    private boolean isOff(Player player, World asked, World world, Cause cause) {
+        return !(plugin.isOn(asked) && plugin.isOn(world)) && !(cause == Cause.SERVER && world.equals(player.getWorld()));
     }
 
     /** Milliseconds until a player can teleport to this world again. */
@@ -194,7 +225,7 @@ public final class Teleports {
         return player.isPermissionSet(permission) ? player.hasPermission(permission) : player.hasPermission("rtpie.biome");
     }
 
-    public static boolean mayEnter(Permissible player, World world) {
+    private static boolean mayEnter(Permissible player, World world) {
         String permission = "rtpie.world." + world.getName();
         return player.isPermissionSet(permission) ? player.hasPermission(permission) : player.hasPermission("rtpie.world.*");
     }
@@ -289,6 +320,7 @@ public final class Teleports {
         try {
             if (error != null) plugin.getLogger().log(Level.WARNING, "The search for " + journey.player.getName() + " failed", error);
             if (error != null || result.spot() == null) tell(journey.player, "failed");
+            else if (isOff(journey.player, journey.asked, journey.world, journey.cause)) tell(journey.player, "world-disabled", "world", journey.asked.getName());
             else leaving = leave(journey, result.spot().clone());
             if (error == null && !leaving && journey.keeps) giveBack(journey, result);
         } catch (RuntimeException problem) {

@@ -3,6 +3,7 @@ package dev.rtpie.teleport;
 import com.google.common.base.Function;
 import dev.rtpie.RTPiePlugin;
 import dev.rtpie.TestServer;
+import dev.rtpie.config.WorldSwitches;
 import dev.rtpie.api.RTPiePreTeleportEvent;
 import dev.rtpie.api.RTPieTeleportEvent;
 import dev.rtpie.search.SpotCache;
@@ -171,6 +172,103 @@ class TeleportsTest {
         player.messages();
         player.performCommand("rtp third");
         assertTrue(player.messages().contains("again in"));
+    }
+
+    private void admin(String command) {
+        assertTrue(server.dispatchCommand(server.getConsoleSender(), command));
+    }
+
+    @Test
+    void nobodyGetsIntoAWorldThatIsOff() {
+        config("defaults: { delay: 0, cooldown: 0 }\nworlds: { lobby: { redirect: mining } }\ngroups: { vip: { delay: 0 } }");
+        server.addFlatWorld("mining");
+        server.addFlatWorld("lobby");
+        player.setOp(true);
+        admin("rtpie disable mining");
+        for (String command : List.of("rtp mining", "rtp mining plains", "rtp lobby", "rtpie send Steve mining", "rtpie send Steve lobby")) {
+            player.messages();
+            player.performCommand(command);
+            seconds(1);
+            assertFalse(hasMoved(), command);
+            assertTrue(player.messages().contains("are turned off"), command);
+        }
+        admin("rtpie send Steve mining");
+        seconds(1);
+        assertFalse(hasMoved());
+        assertFalse(plugin.getCommand("rtp").tabComplete(player, "rtp", new String[] {"m"}).contains("mining"));
+
+        player.teleport(new Location(server.getWorld("mining"), 0, 65, 0)); // being there already does not help
+        player.messages();
+        player.performCommand("rtp");
+        player.performCommand("rtpie send Steve");
+        seconds(1);
+        assertEquals(0, player.getLocation().getX());
+
+        admin("rtpie enable mining");
+        player.performCommand("rtp");
+        seconds(1);
+        assertTrue(player.getLocation().getX() != 0);
+    }
+
+    @Test
+    void turningAWorldOffStopsThoseWhoAreWaiting() {
+        config("defaults: { delay: 3 }");
+        player.performCommand("rtp");
+        seconds(2);
+        admin("rtpie disable world");
+        seconds(3);
+        assertFalse(hasMoved());
+        assertTrue(player.messages().contains("are turned off"));
+        admin("rtpie enable world");
+        player.performCommand("rtp"); // it did not start the cooldown
+        seconds(4);
+        assertTrue(hasMoved());
+    }
+
+    @Test
+    void aWorldStaysOffUntilTheFileSaysSomethingNew() {
+        config("defaults: { delay: 0, cooldown: 0 }");
+        admin("rtpie disable world");
+        assertTrue(plugin.reload());
+        assertFalse(plugin.isOn(world));
+        WorldSwitches afterRestart = new WorldSwitches(plugin.getDataPath().resolve("worlds.txt"), plugin.getLogger());
+        assertTrue(afterRestart.load());
+        assertFalse(afterRestart.isOn(world, plugin.config()));
+
+        config("worlds: { world: { enabled: false } }"); // the owner writes it down
+        assertFalse(plugin.isOn(world));
+        config("worlds: { world: { enabled: true } }"); // and changes their mind, which is newer than the command
+        assertTrue(plugin.isOn(world));
+        assertTrue(plugin.reload());
+        assertTrue(plugin.isOn(world));
+    }
+
+    @Test
+    void theServerSpreadsPlayersOnlyInTheWorldTheyAreIn() {
+        server.addFlatWorld("mining");
+        config("worlds: { world: { enabled: false }, mining: { enabled: false } }");
+        plugin.teleports().request(player, "mining", null, Teleports.Cause.SERVER);
+        seconds(1);
+        assertFalse(hasMoved());
+        plugin.teleports().request(player, "world", null, Teleports.Cause.SERVER);
+        seconds(1);
+        assertTrue(hasMoved());
+    }
+
+    @Test
+    void oneWorldCanNeedAPermission() {
+        server.addFlatWorld("mining");
+        config("defaults: { delay: 0, cooldown: 0 }\nworlds: { mining: { permission: true } }");
+        player.performCommand("rtp mining");
+        assertTrue(player.messages().contains("don't have permission to go to mining"));
+        player.teleport(new Location(server.getWorld("mining"), 0, 65, 0));
+        player.performCommand("rtp"); // also there
+        assertEquals(0, player.getLocation().getX());
+        player.performCommand("rtp world"); // the others need none
+        assertEquals("world", player.getWorld().getName());
+        player.addAttachment(plugin, "rtpie.world.mining", true);
+        player.performCommand("rtp mining");
+        assertEquals("mining", player.getWorld().getName());
     }
 
     @Test
@@ -518,7 +616,7 @@ class TeleportsTest {
         assertTrue(player.messages().contains("permission to go to mining"));
         player.addAttachment(plugin, "rtpie.world.closed", true);
         player.performCommand("rtp closed");
-        assertTrue(player.messages().contains("no random teleports in closed"));
+        assertTrue(player.messages().contains("Random teleports in closed are turned off"));
         assertFalse(hasMoved());
 
         player.addAttachment(plugin, "rtpie.world.mining", true);
@@ -531,13 +629,13 @@ class TeleportsTest {
     }
 
     @Test
-    void anAdminCanSendAnyoneAnywhere() {
-        server.addFlatWorld("closed");
-        config("worlds: { closed: { enabled: false } }");
-        plugin.cooldowns().start(player.getUniqueId(), "world");
-        server.dispatchCommand(server.getConsoleSender(), "rtpie send Steve closed");
+    void anAdminCanSendSomeoneWithoutPermission() {
+        server.addFlatWorld("mining");
+        config("worlds: { mining: { permission: true } }");
+        plugin.cooldowns().start(player.getUniqueId(), "mining");
+        server.dispatchCommand(server.getConsoleSender(), "rtpie send Steve mining");
         seconds(1);
-        assertEquals("closed", player.getWorld().getName());
+        assertEquals("mining", player.getWorld().getName());
 
         player.performCommand("rtpie reload");
         assertFalse(player.messages().contains("Reloaded"));

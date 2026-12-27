@@ -40,14 +40,15 @@ Only for `worlds.<name>`:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `enabled` | `true` | Whether players can use `/rtp` in this world. Worlds of the End are off until they are listed here with `enabled: true`. |
+| `enabled` | `true` | Whether there are random teleports in this world. Worlds of the End are off until they are listed here with `enabled: true`. See [Turning worlds off and on](#turning-worlds-off-and-on). |
+| `permission` | `false` | With `true`, players need `rtpie.world.<world>` to go here, also when they are already in this world. |
 | `redirect` | | `/rtp` in this world leads to another one. |
 
 ## Settings for the whole server
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `per-world-permission` | `false` | Going to another world needs `rtpie.world.<world>`. |
+| `per-world-permission` | `false` | Going to any other world needs `rtpie.world.<world>`. The world a player is in needs none, unless it has `permission: true`. |
 | `cooldown-per-world` | `true` | A teleport only starts the cooldown of the world it leads to. With `false`, it counts for all worlds, and so it does in a `config.yml` from before 1.4.0 until you add this line. |
 | `menu-on-rtp` | `false` | `/rtp` without anything behind it opens the [menu](#menus) instead of teleporting right away. |
 | `ready-spots` | `5` | How many safe spots to find in advance for every area. The land around them, 7 x 7 chunks, is generated too, so players see it as soon as they arrive. Worlds that players use get one for everyone online, up to 50. `0` searches when someone asks. |
@@ -60,6 +61,16 @@ Only for `worlds.<name>`:
 | `respawn.enabled`, `.respect-bed` | `false`, `true` | Send players somewhere random when they die, also in worlds where `/rtp` is off. On Folia, a player who respawns next to any bed or respawn anchor counts as having one. |
 | `stats` | `true` | Send [statistics](../README.md#statistics). |
 | `sounds.countdown`, `.arrive` | | Any sound of the game or a resource pack. Empty for none. |
+
+## Turning worlds off and on
+
+`/rtpie disable <world>` turns the random teleports in a world off, and `/rtpie enable <world>` turns them on again. `/rtpie worlds` opens a menu where you click for the same. It counts right away and after restarts.
+
+Off means for everyone. Operators, all permissions, `/rtp`, the menus and `/rtpie send` are refused, other worlds that lead there with `redirect` too, and so are players who are already standing still for a teleport. The only teleports left are the random first join and respawn, for players who are in that world anyway.
+
+`enabled: false` in `config.yml` does the same. If you use both, the last change counts.
+
+RTPie only looks after its own teleports. To keep players out of the End altogether, end portals have to be off too, for example with `allow-end: false` in `bukkit.yml`.
 
 ## Examples
 
@@ -98,15 +109,15 @@ worlds:
     free-fall: 100
 ```
 
-**A portal or menu that sends players:** let the console or a command block run `/rtpie send <player> [world]`. It ignores delay, cooldown, cost and permissions.
+**A portal or menu that sends players:** let the console or a command block run `/rtpie send <player> [world]`. It ignores delay, cooldown, cost and permissions, but does not go to a world that is off. To let players get to a world only like this, set `permission: true` for it and give nobody the permission.
 
 **A biome of their choice:** give players the permission `rtpie.biome`, or for example `rtpie.biome.desert` for one of them, and they can use `/rtp desert` or `/rtp <world> desert`. Tab lists the biomes. It goes by the world generator, so it does not work in a world that was made with another one. It costs a little more than a normal teleport, because there is no ready spot for it, so someone who cancels one waits 10 seconds before the next `/rtp`.
 
-**The End:** it is turned off, because `/rtp` would let players skip the stronghold. Set `worlds.world_the_end.enabled: true` and players land on the outer islands. If your End has another name, copy the whole `world_the_end` section and change the name.
+**The End:** it is turned off, because `/rtp` would let players skip the stronghold. Set `worlds.world_the_end.enabled: true` or use `/rtpie enable world_the_end`, and players land on the outer islands. If your End has another name, copy the whole `world_the_end` section and change the name.
 
 ## Menus
 
-Every file in `plugins/RTPie/menus` is a menu. `rtp.yml` opens with `/rtp menu`. Add as many as you like: `biomes.yml` is an example, and opens with `[menu] biomes` on an item.
+Every file in `plugins/RTPie/menus` is a menu. `rtp.yml` opens with `/rtp menu` and `worlds.yml` with `/rtpie worlds`. Add as many as you like: `biomes.yml` is an example, and opens with `[menu] biomes` on an item.
 
 They are written like the menus of DeluxeMenus, so most items can be copied over.
 
@@ -127,6 +138,10 @@ places:
     material: gray_dye
     display_name: "&c{title}"
     lore: ["&cLocked. &7You need &f{permission}"]
+  closed:
+    material: barrier
+    display_name: "&c{title}"
+    lore: ["&7Opens on Saturday"]
 
 items:
   mining: { world: mining, slot: 22, material: iron_pickaxe, display_name: "&6Mining world" }
@@ -143,11 +158,11 @@ Every world that `/rtp` works in fills one of the `slots` by itself, unless it o
 
 When all the slots are full, the menu gets another page by itself, so it needs an item with `[next]` and one with `[previous]`. They only show when there is a page to go to.
 
-`unlocked`, `waiting` and `locked` say how a place looks for a player who can go there, has a cooldown left, or doesn't have the permission. What `waiting` and `locked` leave out is the same as in `unlocked`, also the click. Without a `material`, a world is a grass block, netherrack or end stone.
+`unlocked`, `waiting`, `locked` and `closed` say how a place looks for a player who can go there, has a cooldown left, or doesn't have the permission, and when the world is off. What the last three leave out is the same as in `unlocked`, also the click. Without a `material`, a world is a grass block, netherrack or end stone.
 
-A world is locked without `rtpie.world.<world>`, but only with `per-world-permission: true`. A biome is locked without `rtpie.biome` or `rtpie.biome.<name>`.
+A world is locked without `rtpie.world.<world>`, but only with `permission: true` or `per-world-permission: true`. A world that was turned off with `/rtpie disable` is closed. One with `enabled: false` in `config.yml` is not in the slots, but give it an item and it shows as closed. A biome is locked without `rtpie.biome` or `rtpie.biome.<name>`.
 
-An item with a `world`, a `biome` or both leads there, and looks like the other places except for what it changes. If `locked` or `waiting` of `places` has a `material`, it counts for these items too, unless they have a `locked` or `waiting` of their own. A world with an item is not in the slots above. A biome without a `world` is for the world the player is in, and only shows if that has it:
+An item with a `world`, a `biome` or both leads there, and looks like the other places except for what it changes. If `locked`, `waiting` or `closed` of `places` has a `material`, it counts for these items too, unless they have one of their own there. A world with an item is not in the slots above. A biome without a `world` is for the world the player is in, and only shows if that has it:
 
 ```yaml
 items:
@@ -158,6 +173,8 @@ items:
     material: cherry_sapling
     locked: { material: iron_bars, display_name: "<red>Only for VIP" }
 ```
+
+With `every_world: true`, as in `worlds.yml`, all worlds are in the slots, either `unlocked` (on) or `closed` (off).
 
 ### Items
 
@@ -178,6 +195,7 @@ items:
 | Click | What it does |
 | --- | --- |
 | `[rtp]` | Closes the menu and teleports the player, to the world and biome of the item if it has any. Permissions, cooldown, cost and delay count as with the command |
+| `[toggle]` | Turns the world of the item off or on. Only for players with `rtpie.admin` |
 | `[player] <command>`, `[console] <command>` | Runs a command as the player or the console |
 | `[message] <text>`, `[broadcast] <text>` | Writes to the player or to everyone |
 | `[sound] <sound> <volume> <pitch>` | Such as `ui.button.click 0.5 1` |

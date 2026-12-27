@@ -113,7 +113,7 @@ public final class SpotCache {
     /** Keeps spots ready for everyone who uses the normal rules of a world. */
     public void watch(World world) {
         Config config = plugin.config();
-        if (config.isEnabled(world) && config.destination(world.getName()).equalsIgnoreCase(world.getName())) {
+        if (plugin.isOn(world) && config.destination(world.getName()).equalsIgnoreCase(world.getName())) {
             area(world, config.rules(world.getName(), null).search());
         }
     }

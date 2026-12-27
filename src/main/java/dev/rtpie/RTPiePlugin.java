@@ -4,6 +4,7 @@ import dev.rtpie.command.RTPieCommand;
 import dev.rtpie.command.RtpCommand;
 import dev.rtpie.config.Config;
 import dev.rtpie.config.Rules;
+import dev.rtpie.config.WorldSwitches;
 import dev.rtpie.hooks.Claims;
 import dev.rtpie.hooks.Money;
 import dev.rtpie.hooks.Placeholders;
@@ -16,6 +17,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.configuration.InvalidConfigurationException;
@@ -53,6 +55,7 @@ public class RTPiePlugin extends JavaPlugin {
     /** What was wrong in the files when they were last read. */
     private List<String> problems = List.of();
     private Messages messages;
+    private WorldSwitches switches;
     private Cooldowns cooldowns;
     private Claims claims;
     private SpotFinder finder;
@@ -63,6 +66,7 @@ public class RTPiePlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         messages = new Messages(this);
+        switches = new WorldSwitches(getDataPath().resolve("worlds.txt"), getLogger());
         cooldowns = new Cooldowns(getDataPath().resolve("cooldowns.txt"), getLogger());
         claims = new Claims(getLogger());
         finder = new SpotFinder(this, claims);
@@ -72,7 +76,7 @@ public class RTPiePlugin extends JavaPlugin {
 
         cooldowns.load();
         cache.load();
-        if (!reload()) {
+        if (!switches.load() || !reload()) {
             // guessing could send players into a world the owner turned off
             getLogger().severe("RTPie is not starting. Fix the file and restart the server.");
             getServer().getPluginManager().disablePlugin(this);
@@ -140,6 +144,7 @@ public class RTPiePlugin extends JavaPlugin {
                 problems.add("a setting names the world '" + world + "', which is not there at the moment");
             }
         }
+        switches.clean(Bukkit.getWorlds(), config);
         problems.replaceAll(problem -> "config.yml: " + problem);
         menus.use(newMenus, problems);
         problems.forEach(getLogger()::warning);
@@ -182,10 +187,10 @@ public class RTPiePlugin extends JavaPlugin {
 
     private Map<String, YamlConfiguration> readMenus(List<String> broken) {
         File folder = new File(getDataFolder(), "menus");
-        // the main one is always there, and the other one is only an example
+        // two of them have a command and are always there, and the other one is only an example
         if (!folder.exists()) saveResource("menus/biomes.yml", false);
         Map<String, YamlConfiguration> read = new TreeMap<>();
-        read.put(Menus.MAIN, read("menus/" + Menus.MAIN + ".yml", broken));
+        for (String name : List.of(Menus.MAIN, Menus.WORLDS)) read.put(name, read("menus/" + name + ".yml", broken));
         String[] files = folder.list((where, name) -> name.endsWith(".yml"));
         for (String file : files == null ? new String[0] : files) {
             String name = file.substring(0, file.length() - ".yml".length()).toLowerCase(Locale.ROOT);
@@ -291,12 +296,32 @@ public class RTPiePlugin extends JavaPlugin {
     /** The biomes a player can ask for in the world that a teleport from this one leads to. */
     public List<NamespacedKey> biomes(World from, Player player) {
         World world = Bukkit.getWorld(config.destination(from.getName()));
-        return world == null || !config.isEnabled(world) ? List.of() : finder.biomes(world, config.rules(world.getName(), player).search());
+        return world == null || !isOn(world) ? List.of() : finder.biomes(world, config.rules(world.getName(), player).search());
     }
 
     /** The worlds players can name in a command. */
     public List<World> openWorlds() {
-        return Bukkit.getWorlds().stream().filter(config::isEnabled).toList();
+        return Bukkit.getWorlds().stream().filter(this::isOn).toList();
+    }
+
+    /** Whether there are random teleports in a world. If not, nobody gets there, whatever their permissions are. */
+    public boolean isOn(World world) {
+        return switches.isOn(world, config);
+    }
+
+    /** Off because of a command, and not because of config.yml. */
+    public boolean isTurnedOff(World world) {
+        return switches.isTurnedOff(world, config);
+    }
+
+    /** Turns the random teleports in a world on or off, also for players who are waiting for one. */
+    public void turn(CommandSender by, World world, boolean on) {
+        boolean saved = switches.turn(world, config, on);
+        if (on) cache.watch(world);
+        else cache.forget(world);
+        messages.send(by, on ? "world-on" : "world-off", "world", world.getName());
+        if (!saved) messages.send(by, "world-not-saved");
+        getLogger().info(by.getName() + " turned " + (on ? "on" : "off") + " the random teleports in " + world.getName());
     }
 
     /** 10000000 instead of 1.0E7. */

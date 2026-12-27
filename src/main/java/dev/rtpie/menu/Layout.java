@@ -25,14 +25,17 @@ import java.util.stream.Stream;
 /**
  * A file in the menus folder.
  *
+ * @param everyWorld for admins: also worlds that players cannot go to, and all that counts is whether they are on
  * @param worldSlots where the worlds go that have no item of their own
  * @param looks      how a world looks
  * @param items      the other items. If several want the same slot, the first one that can be seen gets it
  */
-record Layout(String title, int size, List<Integer> worldSlots, Map<State, MenuItem> looks, List<Placed> items) {
+record Layout(String title, int size, boolean everyWorld, List<Integer> worldSlots, Map<State, MenuItem> looks, List<Placed> items) {
 
     enum State {
         UNLOCKED,
+        /** There are no random teleports in the world. */
+        CLOSED,
         /** There is a cooldown left. */
         WAITING,
         LOCKED;
@@ -58,7 +61,7 @@ record Layout(String title, int size, List<Integer> worldSlots, Map<State, MenuI
     }
 
     private static final Pattern RANGE = Pattern.compile("(\\d{1,4})(?:\\s*-\\s*(\\d{1,4}))?");
-    private static final Set<String> KEYS = Set.of("menu_title", "size", "places", "items");
+    private static final Set<String> KEYS = Set.of("menu_title", "size", "every_world", "places", "items");
     private static final Set<String> PLACED_KEYS = Set.of("slot", "slots", "page", "priority", "world", "biome");
     /** Of DeluxeMenus. There is nothing to do for them: details are always hidden and menus always up to date. */
     private static final Set<String> IGNORED = Set.of("item_flags", "hide_attributes", "hide_enchantments", "hide_effects",
@@ -89,7 +92,7 @@ record Layout(String title, int size, List<Integer> worldSlots, Map<State, MenuI
         }
         items.sort(Comparator.comparingInt(Placed::priority));
         findHidden(items, problems);
-        return new Layout(file.getString("menu_title", ""), size, worldSlots, parse(looks, "places", problems), List.copyOf(items));
+        return new Layout(file.getString("menu_title", ""), size, file.getBoolean("every_world"), worldSlots, parse(looks, "places", problems), List.copyOf(items));
     }
 
     /** An item that fills the menu has to come after the others, which is easy to miss when one is added at the end. */
@@ -159,7 +162,7 @@ record Layout(String title, int size, List<Integer> worldSlots, Map<State, MenuI
     }
 
     /**
-     * What is written for each state. What waiting and locked do not say is as in unlocked, and what is written directly
+     * What is written for each state. What the others do not say is as in unlocked, and what is written directly
      * in the section is for all of them.
      *
      * @param base what counts where the section says nothing

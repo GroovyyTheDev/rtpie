@@ -10,6 +10,7 @@ Put the jar in `plugins`, start the server, and players can use `/rtp`.
 - `/rtp` rarely has to wait for a search: safe spots are found in advance, one for every player online.
 - Players do not land in lava, water, leaves or a tree trunk, outside the world border, or in a claim of WorldGuard, GriefPrevention, GriefDefender, HuskClaims, HuskTowns, Lands, Residence or Towny.
 - `/rtp menu` opens a menu of worlds and biomes, locked or unlocked by permission. You can change all of it, in files written like those of DeluxeMenus.
+- Turn a world off and nobody gets there, whatever their permissions are: `/rtpie disable world_the_end` until your End event, for example.
 - Every setting of a teleport can differ per world and per rank. `/rtpie reload` lists every mistake in the files in the chat, and `/rtpie info` shows what the settings work out to.
 
 ## Install
@@ -26,10 +27,12 @@ Players land 250 to 5000 blocks from spawn, after standing still for 3 seconds, 
 | Command | What it does | Permission |
 | --- | --- | --- |
 | `/rtp`, `/wild` | Teleport to a random place in this world | `rtpie.use` (everyone) |
-| `/rtp <world>` | In another world | `rtpie.use`, and `rtpie.world.<world>` if `per-world-permission` is on |
+| `/rtp <world>` | In another world | `rtpie.use`, and `rtpie.world.<world>` if the world has `permission: true` or `per-world-permission` is on |
 | `/rtp [world] <biome>` | To a biome, for example `/rtp cherry_grove` | `rtpie.use`, and `rtpie.biome` (operators) or `rtpie.biome.<name>` for one of them |
 | `/rtp menu` | Choose where to go. `menu-on-rtp: true` opens it with `/rtp` too | `rtpie.use` |
 | `/rtpie send <player> [world]` | Teleport someone, without delay, cooldown or cost. For portals, menus and command blocks | `rtpie.admin` (operators) |
+| `/rtpie disable <world>`, `/rtpie enable <world>` | Turn the random teleports in a world off or on, right away and for everyone | `rtpie.admin` |
+| `/rtpie worlds` | The same in a menu | `rtpie.admin` |
 | `/rtpie info [world]` | What the settings work out to, and a test search | `rtpie.admin` |
 | `/rtpie reset <player>` | End someone's cooldown | `rtpie.admin` |
 | `/rtpie reload` | Read the files again, and see what is wrong in them | `rtpie.admin` |

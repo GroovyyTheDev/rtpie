@@ -138,6 +138,55 @@ class MenuTest {
     }
 
     @Test
+    void aWorldThatIsTurnedOffIsClosed() {
+        write("config.yml", "defaults: { delay: 0, cooldown: 0 }");
+        player.setOp(true);
+        Inventory items = open("rtp menu");
+        server.dispatchCommand(server.getConsoleSender(), "rtpie disable old_mine"); // while they look at it
+        click(12);
+        assertEquals("world", player.getWorld().getName());
+        assertTrue(player.messages().contains("are turned off"));
+        items = open("rtp menu");
+        assertEquals(Material.BARRIER, items.getItem(12).getType());
+        click(12);
+        assertEquals("world", player.getWorld().getName());
+        player.closeInventory();
+
+        write("menus/rtp.yml", "size: 9\nplaces: { unlocked: { click_commands: '[rtp]' }, closed: { material: barrier } }\nitems: { mine: { world: old_mine, slot: 0 } }");
+        write("config.yml", "worlds: { old_mine: { enabled: false } }"); // off in the file, but with an item of its own
+        items = open("rtp menu");
+        assertEquals(Material.BARRIER, items.getItem(0).getType());
+        click(0); // the click of unlocked, which tells them
+        assertEquals("world", player.getWorld().getName());
+        assertTrue(player.messages().contains("are turned off"));
+    }
+
+    @Test
+    void adminsClickWorldsOnAndOff() {
+        server.addFlatWorld("lobby");
+        write("config.yml", "worlds: { lobby: { redirect: world }, old_mine: { enabled: false } }");
+        player.performCommand("rtpie worlds");
+        assertFalse(Menu.isOpen(player));
+        player.setOp(true);
+        Inventory items = open("rtpie worlds");
+        assertEquals("world", name(items.getItem(10)));
+        assertEquals("old_mine", name(items.getItem(12)));
+        assertEquals("lobby", name(items.getItem(13)));
+        assertEquals(Material.BARRIER, items.getItem(12).getType());
+        click(12);
+        assertTrue(plugin.isOn(server.getWorld("old_mine")));
+        assertEquals(Material.GRASS_BLOCK, items.getItem(12).getType());
+        click(10);
+        assertFalse(plugin.isOn(world));
+        assertTrue(player.messages().contains("Random teleports in world are off"));
+
+        player.setOp(false); // who still has the menu open
+        click(10);
+        assertFalse(plugin.isOn(world));
+        assertTrue(player.messages().contains("don't have permission"));
+    }
+
+    @Test
     void biomesCanBeChosenOneByOne() throws InterruptedException {
         write("config.yml", "defaults: { delay: 0 }\nready-spots: 0");
         world.desert = (x, z) -> x < 0 ? 1 : 0;

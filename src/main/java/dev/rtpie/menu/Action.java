@@ -23,6 +23,8 @@ record Action(Type type, String value) {
         CLOSE(false),
         /** A random teleport, to the world and biome of the item if it has any. */
         RTP(false),
+        /** Turns the random teleports in the world of the item on or off, for admins. */
+        TOGGLE(false),
         NEXT(false), PREVIOUS(false);
 
         private final boolean needsValue;

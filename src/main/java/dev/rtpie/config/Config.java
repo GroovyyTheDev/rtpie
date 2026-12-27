@@ -28,9 +28,9 @@ public final class Config {
     private static final List<String> KEYS = List.of("defaults", "worlds", "groups", "per-world-permission", "cooldown-per-world",
             "menu-on-rtp", "ready-spots", "share-land", "avoid-claims", "unsafe-blocks", "landing-protection",
             "cancel-delay-on", "first-join", "respawn", "sounds", "stats");
-    private static final List<String> WORLD_KEYS = Stream.concat(Stream.of("enabled", "redirect"), Rules.KEYS.stream()).toList();
+    private static final List<String> WORLD_KEYS = Stream.concat(Stream.of("enabled", "permission", "redirect"), Rules.KEYS.stream()).toList();
 
-    private record WorldEntry(boolean enabled, String redirect, Rules rules) {
+    private record WorldEntry(boolean enabled, boolean permission, String redirect, Rules rules) {
     }
 
     private record Group(String permission, ConfigurationSection section, Rules rules) {
@@ -81,7 +81,7 @@ public final class Config {
         for (ConfigurationSection world : children(root, "worlds", problems)) {
             Rules rules = rules(world, defaults, WORLD_KEYS, problems);
             Reader section = new Reader(world, problems);
-            worlds.put(world.getName(), new WorldEntry(section.flag("enabled", true), section.text("redirect", ""), rules));
+            worlds.put(world.getName(), new WorldEntry(section.flag("enabled", true), section.flag("permission", false), section.text("redirect", ""), rules));
         }
         for (ConfigurationSection group : children(root, "groups", problems)) {
             // the real rules depend on the world, these are for the problems and the questions below
@@ -153,10 +153,19 @@ public final class Config {
         return all;
     }
 
-    /** Worlds that are not listed work with the defaults, but not the End: players could skip the stronghold. */
+    /**
+     * What the file says, which a command can change. Worlds that are not listed work with the defaults, but not the End:
+     * players could skip the stronghold.
+     */
     public boolean isEnabled(World world) {
         WorldEntry entry = worlds.get(world.getName());
         return entry == null ? world.getEnvironment() != World.Environment.THE_END : entry.enabled;
+    }
+
+    /** Whether players always need the permission for this world, also when they are already in it. */
+    public boolean needsPermission(World world) {
+        WorldEntry entry = worlds.get(world.getName());
+        return entry != null && entry.permission;
     }
 
     public boolean isListed(World world) {

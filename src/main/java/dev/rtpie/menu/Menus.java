@@ -22,6 +22,8 @@ public final class Menus implements Listener {
 
     /** The one that /rtp menu opens. */
     public static final String MAIN = "rtp";
+    /** The one that /rtpie worlds opens. */
+    public static final String WORLDS = "worlds";
 
     private final RTPiePlugin plugin;
     private volatile Map<String, Layout> layouts = Map.of();

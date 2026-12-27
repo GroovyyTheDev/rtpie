@@ -3,6 +3,7 @@ package dev.rtpie.command;
 import dev.rtpie.RTPiePlugin;
 import dev.rtpie.menu.Menus;
 import dev.rtpie.teleport.Teleports;
+import dev.rtpie.teleport.Teleports.Cause;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
@@ -39,9 +40,9 @@ public final class RtpCommand implements TabExecutor {
             else plugin.messages().send(player, "no-permission");
         // the world can be left out: "/rtp desert"
         } else if (args.length == 1 && Bukkit.getWorld(args[0]) == null && mayChoose(player, args[0])) {
-            plugin.teleports().request(player, null, args[0], false);
+            plugin.teleports().request(player, null, args[0], Cause.PLAYER);
         } else {
-            plugin.teleports().request(player, args.length > 0 ? args[0] : null, args.length > 1 ? args[1] : null, false);
+            plugin.teleports().request(player, args.length > 0 ? args[0] : null, args.length > 1 ? args[1] : null, Cause.PLAYER);
         }
         return true;
     }
@@ -71,7 +72,7 @@ public final class RtpCommand implements TabExecutor {
     }
 
     private List<String> worlds(CommandSender sender) {
-        return plugin.openWorlds().stream().filter(world -> !plugin.config().perWorldPermission || Teleports.mayEnter(sender, world))
+        return plugin.openWorlds().stream().filter(world -> plugin.teleports().forbidden(sender, world, world, true) == null)
                 .map(World::getName).toList();
     }
 }

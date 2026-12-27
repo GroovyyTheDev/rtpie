@@ -20,19 +20,27 @@ places:
       - "<gray>Click to teleport"
     click_commands:
       - "[rtp]"
-  # What waiting and locked do not say is the same as in unlocked.
+  # What the next three do not say is the same as in unlocked.
   waiting:
     display_name: "<yellow>{title}"
     lore:
       - "<gray>Again in <white>{time}"
     click_commands:
       - "[sound] entity.villager.no 0.5"
-  # For players without the permission. For worlds, that is only checked with per-world-permission: true in config.yml.
+  # For players without the permission. Worlds only need one with permission: true or per-world-permission: true in config.yml.
   locked:
     material: gray_dye
     display_name: "<red>{title}"
     lore:
       - "<red>Locked"
+    click_commands:
+      - "[sound] entity.villager.no 0.5"
+  # Turned off with /rtpie disable. A world that is off in config.yml is only here if it has an item of its own.
+  closed:
+    material: barrier
+    display_name: "<red>{title}"
+    lore:
+      - "<red>Closed at the moment"
     click_commands:
       - "[sound] entity.villager.no 0.5"
 
@@ -45,6 +53,10 @@ items:
   #   slot: 22
   #   material: iron_pickaxe
   #   display_name: "<gold>Mining world"
+  # The End, closed until you use /rtpie enable world_the_end.
+  # end:
+  #   world: world_the_end
+  #   slot: 4
   biomes:
     material: cherry_sapling
     slot: 22

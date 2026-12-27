@@ -14,8 +14,8 @@ commands:
     usage: /<command> [menu|world] [biome]
     aliases: [wild]
   rtpie:
-    description: Send players, look at the settings, reload
-    usage: /<command> <send|info|reset|reload>
+    description: Send players, turn worlds on and off, look at the settings, reload
+    usage: /<command> <send|enable|disable|worlds|info|reset|reload>
     permission: rtpie.admin
 
 permissions:
@@ -26,7 +26,7 @@ permissions:
     description: Use /rtpie
     default: op
   rtpie.world.*:
-    description: Go to every world, when per-world-permission is on
+    description: Go to every world that needs a permission. rtpie.world.<name> is for one of them
     default: op
   rtpie.biome:
     description: Choose any biome with /rtp <biome>. rtpie.biome.<name> is for one of them

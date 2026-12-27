@@ -4,6 +4,8 @@ import dev.rtpie.RTPiePlugin;
 import dev.rtpie.TimeFormat;
 import dev.rtpie.config.Rules;
 import dev.rtpie.config.SearchRules;
+import dev.rtpie.menu.Menus;
+import dev.rtpie.teleport.Teleports.Cause;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
@@ -22,7 +24,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** {@code /rtpie send|info|reset|reload}, for admins and command blocks. */
+/** {@code /rtpie send|enable|disable|worlds|info|reset|reload}, for admins and command blocks. */
 public final class RTPieCommand implements TabExecutor {
 
     /** More would fill the whole chat. */
@@ -38,6 +40,9 @@ public final class RTPieCommand implements TabExecutor {
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
         switch (args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT)) {
             case "send" -> send(sender, args);
+            case "enable" -> turn(sender, args, true);
+            case "disable" -> turn(sender, args, false);
+            case "worlds" -> worlds(sender);
             case "info" -> info(sender, args);
             case "reset" -> reset(sender, args);
             case "reload" -> reload(sender);
@@ -51,6 +56,8 @@ public final class RTPieCommand implements TabExecutor {
         line(sender, "/rtp [world] [biome]", "teleport to a random place");
         line(sender, "/rtp menu", "choose where to go");
         line(sender, "/rtpie send <player> [world]", "teleport someone else, without delay, cooldown or cost");
+        line(sender, "/rtpie disable <world>", "nobody can teleport there, until you use /rtpie enable <world>");
+        line(sender, "/rtpie worlds", "see which worlds are on, and click to change that");
         line(sender, "/rtpie info [world]", "what the settings work out to, and a test search");
         line(sender, "/rtpie reset <player>", "end someone's cooldown");
         line(sender, "/rtpie reload", "read the files again, and see what is wrong in them");
@@ -70,6 +77,26 @@ public final class RTPieCommand implements TabExecutor {
         if (problems.size() > MAX_PROBLEMS) plugin.messages().line(sender, "more-problems", "count", String.valueOf(problems.size() - MAX_PROBLEMS));
     }
 
+    private void turn(CommandSender sender, String[] args, boolean on) {
+        World world = args.length < 2 ? null : Bukkit.getWorld(args[1]);
+        if (args.length < 2) help(sender);
+        else if (world == null) plugin.messages().send(sender, "unknown-world", "world", args[1]);
+        else plugin.turn(sender, world, on);
+    }
+
+    private void worlds(CommandSender sender) {
+        if (sender instanceof Player player) {
+            plugin.menus().open(player, Menus.WORLDS);
+            return;
+        }
+        for (World world : Bukkit.getWorlds()) line(sender, world.getName(), state(world));
+    }
+
+    private String state(World world) {
+        if (plugin.isOn(world)) return "on";
+        return plugin.isTurnedOff(world) ? "turned off with /rtpie disable" : "turned off in config.yml";
+    }
+
     private void send(CommandSender sender, String[] args) {
         if (args.length < 2) {
             help(sender);
@@ -85,7 +112,13 @@ public final class RTPieCommand implements TabExecutor {
             plugin.messages().send(sender, "unknown-world", "world", world);
             return;
         }
-        player.getScheduler().execute(plugin, () -> plugin.teleports().request(player, world, null, true), null, 1);
+        World asked = world == null ? player.getWorld() : Bukkit.getWorld(world);
+        World leadsTo = Bukkit.getWorld(plugin.config().destination(asked.getName()));
+        if (!plugin.isOn(asked) || leadsTo != null && !plugin.isOn(leadsTo)) {
+            plugin.messages().send(sender, "world-disabled", "world", asked.getName());
+            return;
+        }
+        player.getScheduler().execute(plugin, () -> plugin.teleports().request(player, world, null, Cause.SENT), null, 1);
         plugin.messages().send(sender, "sent-player", "player", player.getName());
     }
 
@@ -118,7 +151,7 @@ public final class RTPieCommand implements TabExecutor {
         SearchRules search = rules.search();
 
         line(sender, "World", asked.getName() + (asked.equals(world) ? "" : ", leads to " + world.getName())
-                + (plugin.config().isEnabled(asked) && plugin.config().isEnabled(world) ? "" : " (turned off)"));
+                + (plugin.isOn(asked) && plugin.isOn(world) ? "" : " (" + state(plugin.isOn(asked) ? world : asked) + ")"));
         line(sender, "Area", plugin.finder().describeArea(world, search, at));
         if (!search.allowedBiomes().isEmpty()) line(sender, "Only in", names(search.allowedBiomes()));
         if (!search.blockedBiomes().isEmpty()) line(sender, "Never in", names(search.blockedBiomes()));
@@ -156,9 +189,11 @@ public final class RTPieCommand implements TabExecutor {
     public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
         String first = args[0].toLowerCase(Locale.ROOT);
         List<String> options = switch (args.length) {
-            case 1 -> List.of("send", "info", "reset", "reload");
+            case 1 -> List.of("send", "enable", "disable", "worlds", "info", "reset", "reload");
             case 2 -> switch (first) {
                 case "send", "reset" -> Bukkit.getOnlinePlayers().stream().map(Player::getName).toList();
+                case "enable" -> Bukkit.getWorlds().stream().filter(world -> !plugin.isOn(world)).map(World::getName).toList();
+                case "disable" -> plugin.openWorlds().stream().map(World::getName).toList();
                 case "info" -> Bukkit.getWorlds().stream().map(World::getName).toList();
                 default -> List.of();
             };

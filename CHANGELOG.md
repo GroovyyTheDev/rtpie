@@ -2,6 +2,9 @@
 
 ## 1.4.0
 
+- **A world that is off is now off for everyone.** `/rtpie send` no longer goes to a world with `enabled: false`, and neither does a first join from another world. If you use it for a portal to such a world, set `enabled: true` and `permission: true` there instead
+- `/rtpie disable <world>` and `/rtpie enable <world>` turn a world off and on right away, for example to keep the End closed until an event. `/rtpie worlds` does it in a menu, and players see the world as closed in theirs
+- `permission: true` for a world: only players with `rtpie.world.<world>` can use `/rtp` there, also when they are already in it
 - `/rtp menu`: players click where they want to go. Worlds and biomes are locked or unlocked by permission and show the cooldown that is left. The menus are written like those of DeluxeMenus, with your own items, clicks, slots and pages. `menu-on-rtp: true` opens it with `/rtp` too
 - Every world can have a cooldown of its own. New configs have that on. If you update, add `cooldown-per-world: true` to config.yml
 - `/rtpie reload` lists every mistake in the files in the chat, with the line if a file cannot be read
