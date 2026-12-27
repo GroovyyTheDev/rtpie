@@ -56,9 +56,9 @@ public final class SpotFinder {
      * @param spot   the block to stand in, or null if there was none
      * @param chunks how many chunks were loaded
      * @param misses how many places were turned down, and why
-     * @param land   whether the land around the spot is generated already
+     * @param land   the land around the spot, or null if it is not generated yet
      */
-    public record Result(@Nullable Location spot, int chunks, Map<Miss, Integer> misses, boolean land) {
+    public record Result(@Nullable Location spot, int chunks, Map<Miss, Integer> misses, @Nullable Land land) {
     }
 
     /** More searches than this at once only slow each other down, so the others wait for their turn. */
@@ -76,6 +76,8 @@ public final class SpotFinder {
     private static final int TELEPORT_MARGIN = 3;
     /** How many chunks in each direction are generated around a ready spot. */
     private static final int LAND_AROUND = 3;
+    /** Where on that land others can land, in chunks from the spot: as far apart as possible, but not at the edge. */
+    private static final int OTHERS_AT = 2;
     /** They lie below others, so a search on the surface never lands in them. */
     private static final Set<String> CAVE_BIOMES = Set.of("lush_caves", "dripstone_caves", "deep_dark", "sulfur_caves");
     /** The air above it makes players sick. By name, because 1.21 does not have it. */
@@ -196,8 +198,19 @@ public final class SpotFinder {
      * Generates the land around a spot, so whoever lands there sees it right away. Only for the background: other chunks
      * go first. It ends without an error if a chunk cannot be generated, because the spot is as good without them.
      */
-    public CompletableFuture<Void> generateAround(Location spot) {
-        return loadAround(spot, LAND_AROUND, false);
+    public CompletableFuture<Land> generateAround(Location spot, SearchRules rules) {
+        CompletableFuture<Void> generated = loadAround(spot, LAND_AROUND, false);
+        List<Location> others = new ArrayList<>();
+        if (!plugin.config().shareLand) return generated.thenApply(done -> new Land(spot, others));
+        for (int x : new int[]{-OTHERS_AT, OTHERS_AT}) {
+            for (int z : new int[]{-OTHERS_AT, OTHERS_AT}) {
+                generated = generated.thenCompose(done -> new Search(spot.getWorld(), rules, Area.of(spot.getWorld(), rules, null), false, false)
+                        .lookAt((spot.getBlockX() >> 4) + x, (spot.getBlockZ() >> 4) + z)).thenAccept(other -> {
+                            if (other != null) others.add(other);
+                        });
+            }
+        }
+        return generated.handle((done, error) -> new Land(spot, others));
     }
 
     /** The chunks that the server needs before it shows the one with the spot. A teleport does not wait for them. */
@@ -259,15 +272,25 @@ public final class SpotFinder {
         private void look() {
             Area.Point point = chunks < MAX_CHUNKS ? pick() : null;
             if (point == null) {
-                result.complete(new Result(null, chunks, misses, false));
+                result.complete(new Result(null, chunks, misses, null));
                 return;
             }
             chunks++;
             withChunk(world, point.x() >> 4, point.z() >> 4, urgent, result, () -> {
                 Location spot = lookAround(point);
-                if (spot != null) result.complete(new Result(spot, chunks, misses, false));
+                if (spot != null) result.complete(new Result(spot, chunks, misses, null));
                 else next();
             });
+        }
+
+        /** A safe spot in this chunk, or null. */
+        CompletableFuture<@Nullable Location> lookAt(int chunkX, int chunkZ) {
+            CompletableFuture<Location> found = new CompletableFuture<>();
+            ThreadLocalRandom random = ThreadLocalRandom.current();
+            height = random.nextInt(area.minY(), area.maxY() + 1);
+            Area.Point point = new Area.Point((chunkX << 4) + random.nextInt(16), (chunkZ << 4) + random.nextInt(16));
+            withChunk(world, chunkX, chunkZ, urgent, found, () -> found.complete(lookAround(point)));
+            return found.orTimeout(SECONDS_TO_SEARCH, TimeUnit.SECONDS).exceptionally(error -> null);
         }
 
         /**

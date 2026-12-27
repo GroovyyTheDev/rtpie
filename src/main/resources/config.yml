@@ -49,6 +49,10 @@ per-world-permission: false
 # In worlds that players use, there is one for everyone online, up to 50.
 ready-spots: 5
 
+# When many players teleport at the same moment and no spot is left, they land on the same land, about 45 blocks from each
+# other. With false, everyone still gets a place far away from the others, but has to wait until it is found.
+share-land: true
+
 # Never land in a claim or region of WorldGuard, GriefPrevention, GriefDefender, HuskClaims, HuskTowns, Lands, Residence
 # or Towny.
 avoid-claims: true

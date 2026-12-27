@@ -214,8 +214,8 @@ class TeleportsTest {
             assertTrue(player.messages().contains("you moved"));
         }
         // a ready spot is looked at again, which loads the 3 x 3 chunks around it. One spot was found while the first was out,
-        // with 7 x 7 chunks
-        assertTrue(world.chunksLoaded - before <= 60 * 10 + 1 + 49, "chunks " + (world.chunksLoaded - before));
+        // with 7 x 7 chunks, of which four are looked at for more spots
+        assertTrue(world.chunksLoaded - before <= 60 * 10 + 1 + 49 + 4, "chunks " + (world.chunksLoaded - before));
         player.performCommand("rtp");
         player.disconnect();
         assertTrue(ready() >= 5);
@@ -400,6 +400,38 @@ class TeleportsTest {
         player.performCommand("rtp");
         assertTrue(player.messages().contains("no safe place"));
         assertEquals(0, plugin.cache().size(world, rules));
+    }
+
+    /** Where these players land if they teleport at the same moment, with one ready spot. */
+    private List<Location> landTogether(int players) {
+        seconds(10);
+        assertEquals(1, ready());
+        List<Location> landed = new ArrayList<>();
+        for (int i = 0; i < players; i++) {
+            TestServer.TestPlayer one = server.join("Friend" + i);
+            one.performCommand("rtp");
+            landed.add(one.getLocation());
+        }
+        return landed;
+    }
+
+    private static List<Double> distancesToFirst(List<Location> landed) {
+        return landed.stream().skip(1).map(one -> Math.max(Math.abs(one.getX() - landed.getFirst().getX()), Math.abs(one.getZ() - landed.getFirst().getZ()))).toList();
+    }
+
+    @Test
+    void aGroupSharesTheLandWhenNoSpotIsLeft() {
+        config("defaults: { delay: 0, radius: { min: 2000 } }\nready-spots: 1");
+        List<Location> landed = landTogether(6);
+        for (Double apart : distancesToFirst(landed.subList(0, 5))) assertTrue(apart > 16 && apart < 48, "apart " + apart);
+        assertEquals(5, landed.stream().limit(5).distinct().count());
+        assertTrue(distancesToFirst(landed).getLast() > 48, landed.toString()); // there are only five on that land
+    }
+
+    @Test
+    void theLandIsOnlySharedIfTheOwnerWantsThat() {
+        config("defaults: { delay: 0, radius: { min: 2000 } }\nready-spots: 1\nshare-land: false");
+        for (Double apart : distancesToFirst(landTogether(5))) assertTrue(apart > 48, "apart " + apart);
     }
 
     @Test

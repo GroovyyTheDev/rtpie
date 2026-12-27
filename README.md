@@ -68,9 +68,9 @@ What costs a server something is generating chunks. RTPie asks the world generat
 | Overworld, 32 at a time | 1.03 | 1.7 s | 64 spots in 24 s |
 | Nether caves, 8 at a time | 1.13 | 0.8 s | 32 spots in 5 s |
 
-Players rarely wait for that, because spots are found in advance, and the land around them is generated too. With `delay: 0`, a player is there after 0.05 s and sees the ground after 0.2 s. Without the land it was 3.2 s. Chunks load on the server's worker threads, and no teleport makes the main thread wait. Reading a placeholder takes 0.4 µs, and saving 10,000 cooldowns 6 ms.
+Players rarely wait for that, because spots are found in advance, and the land around them is generated too. With `delay: 0`, a player is there after 0.05 s and sees the ground after 0.2 s. Without the land it was 3.2 s. When 20 players teleport at the same moment, half of them see it after 0.5 s and the last one after 0.7 s at most. Chunks load on the server's worker threads, and no teleport makes the main thread wait. Reading a placeholder takes 0.4 µs, and saving 10,000 cooldowns 6 ms.
 
-<sub>Median of three rounds with RTPie 1.1.0 on Paper 1.21.11 with a new world, ready spots turned off, Ryzen 5 5500, 1.5 GB heap. A search in 1.2.0 costs the same. The times for a ready spot are from 1.2.0 on a cloud server with 4 cores. Run the table yourself with [`bench/run.py`](bench/run.py).</sub>
+<sub>Median of three rounds with RTPie 1.1.0 on Paper 1.21.11 with a new world, ready spots turned off, Ryzen 5 5500, 1.5 GB heap. A search in 1.2.0 costs the same. The times for ready spots are from 1.2.0 and those for 20 players from 1.3.0, on a cloud server with 4 cores and `ready-spots: 5`. Run the table yourself with [`bench/run.py`](bench/run.py).</sub>
 
 ## Statistics
 

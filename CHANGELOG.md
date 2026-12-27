@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+
+- Groups that teleport at the same moment no longer wait for land to be generated: 20 players see where they are after half a second instead of half a minute. Everyone gets a place far from the others while there are ready spots. When they run out, players land on the same land, about 45 blocks apart, but only within 30 seconds after the first one. `share-land: false` turns that off
+- The land around the first ready spots is generated before more spots are searched for
+
 ## 1.2.0
 
 - **The End is now off on every server.** Until now it was only off if it was called `world_the_end`. If yours has another name and players may go there, list it below `worlds` with `enabled: true`

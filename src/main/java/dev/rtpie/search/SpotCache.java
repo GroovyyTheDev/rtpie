@@ -45,7 +45,9 @@ public final class SpotCache {
         final World world;
         final SearchRules rules;
         /** Spots with the land around them. */
-        final Queue<Location> spots = new ConcurrentLinkedQueue<>();
+        final Queue<Land> spots = new ConcurrentLinkedQueue<>();
+        /** Land that someone is on the way to. When there are no other spots, players share it. */
+        final Queue<Land> taken = new ConcurrentLinkedQueue<>();
         /** Safe spots where the land around them is still missing. They are only used when there are no others. */
         final Queue<Location> bare = new ConcurrentLinkedQueue<>();
         volatile boolean searching = false;
@@ -66,7 +68,7 @@ public final class SpotCache {
         }
 
         List<Location> all() {
-            return Stream.concat(spots.stream(), bare.stream()).toList();
+            return Stream.concat(spots.stream().map(Land::spot), bare.stream()).toList();
         }
 
         /** The same text as long as the spots would be the same ones. */
@@ -135,19 +137,37 @@ public final class SpotCache {
     public CompletableFuture<SpotFinder.Result> take(World world, SearchRules rules, Location player) {
         Ready ready = area(world, rules);
         if (ready != null) ready.used = true;
-        Location withLand = ready == null ? null : ready.spots.poll();
-        Location spot = ready == null || withLand != null ? withLand : ready.bare.poll();
-        if (spot == null) return finder.find(world, rules, player, true);
-        if (withLand != null) finder.loadFirst(spot);
-        return finder.isStillSafe(spot).thenCompose(safe -> safe
-                ? CompletableFuture.completedFuture(new SpotFinder.Result(spot, 1, Map.of(), withLand != null))
-                : take(world, rules, player));
+        SpotFinder.Result next = ready == null ? null : next(ready);
+        if (next == null) return finder.find(world, rules, player, true);
+        if (next.land() != null) finder.loadFirst(next.spot());
+        return finder.isStillSafe(next.spot()).thenCompose(safe -> safe ? CompletableFuture.completedFuture(next) : take(world, rules, player));
+    }
+
+    /** Everyone gets a place of their own while there are any. After that, seeing the land counts more. */
+    private static @Nullable SpotFinder.Result next(Ready ready) {
+        Land land = ready.spots.poll();
+        if (land != null) {
+            land.take(System.nanoTime());
+            ready.taken.add(land);
+            return new SpotFinder.Result(land.spot(), 1, Map.of(), land);
+        }
+        while ((land = ready.taken.poll()) != null) {
+            Location other = land.share();
+            if (other == null) continue;
+            ready.taken.add(land); // at the end, so players spread over all of them
+            return new SpotFinder.Result(other, 1, Map.of(), land);
+        }
+        Location bare = ready.bare.poll();
+        return bare == null ? null : new SpotFinder.Result(bare, 1, Map.of(), null);
     }
 
     /** For a spot that was taken but not used. */
     public void giveBack(World world, SearchRules rules, SpotFinder.Result result) {
         Ready ready = areas.get(new Key(world.getUID(), rules));
-        if (ready != null && result.spot() != null) (result.land() ? ready.spots : ready.bare).add(result.spot());
+        if (ready == null || result.spot() == null) return;
+        Land land = result.land();
+        if (land == null) ready.bare.add(result.spot());
+        else if (land.giveBack(result.spot())) ready.spots.add(land);
     }
 
     /** Whether spots for these rules can be kept, or have to be searched for each time. */
@@ -176,8 +196,11 @@ public final class SpotCache {
 
     private void refill() {
         for (Ready ready : areas.values()) {
+            ready.taken.removeIf(land -> !land.isShareable());
             if (ready.searching) continue;
-            if (ready.size() >= target(ready)) {
+            // the land around the first ones goes before more spots, because a whole group can use it
+            boolean landFirst = ready.spots.size() < plugin.config().readySpots && ready.size() >= plugin.config().readySpots;
+            if (landFirst || ready.size() >= target(ready)) {
                 addLand(ready);
                 continue;
             }
@@ -201,14 +224,13 @@ public final class SpotCache {
         }
     }
 
-    /** Once there are enough spots, there is time for the land around them. */
     private void addLand(Ready ready) {
         Location spot = ready.bare.peek();
         if (spot == null || ready.addingLand || searches.get() >= MAX_SEARCHES) return;
         searches.incrementAndGet();
         ready.addingLand = true;
-        finder.generateAround(spot).whenComplete((done, error) -> {
-            if (ready.bare.remove(spot)) ready.spots.add(spot); // or else someone is on the way there
+        finder.generateAround(spot, ready.rules).whenComplete((land, error) -> {
+            if (error == null && ready.bare.remove(spot)) ready.spots.add(land); // or else someone is on the way there
             ready.addingLand = false;
             searches.decrementAndGet();
         });

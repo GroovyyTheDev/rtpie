@@ -26,7 +26,7 @@ import java.util.stream.Stream;
 public final class Config {
 
     private static final List<String> KEYS = List.of("defaults", "worlds", "groups", "per-world-permission", "ready-spots",
-            "avoid-claims", "unsafe-blocks", "landing-protection", "cancel-delay-on", "first-join", "respawn", "sounds", "stats");
+            "share-land", "avoid-claims", "unsafe-blocks", "landing-protection", "cancel-delay-on", "first-join", "respawn", "sounds", "stats");
     private static final List<String> WORLD_KEYS = Stream.concat(Stream.of("enabled", "redirect"), Rules.KEYS.stream()).toList();
 
     private record WorldEntry(boolean enabled, String redirect, Rules rules) {
@@ -38,6 +38,7 @@ public final class Config {
     public final boolean perWorldPermission;
     /** How many spots are kept ready for every area, 0 for none. */
     public final int readySpots;
+    public final boolean shareLand;
     public final boolean avoidClaims;
     public final Set<Material> unsafeBlocks;
     public final int landingProtection;
@@ -86,6 +87,7 @@ public final class Config {
 
         perWorldPermission = reader.flag("per-world-permission", false);
         readySpots = reader.whole("ready-spots", 5, 0, 100);
+        shareLand = reader.flag("share-land", true);
         avoidClaims = reader.flag("avoid-claims", true);
         unsafeBlocks = EnumSet.noneOf(Material.class);
         for (String name : reader.texts("unsafe-blocks")) {

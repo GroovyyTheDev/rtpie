@@ -49,6 +49,7 @@ Only for `worlds.<name>`:
 | --- | --- | --- |
 | `per-world-permission` | `false` | Going to another world needs `rtpie.world.<world>`. |
 | `ready-spots` | `5` | How many safe spots to find in advance for every area. The land around them, 7 x 7 chunks, is generated too, so players see it as soon as they arrive. Worlds that players use get one for everyone online, up to 50. `0` searches when someone asks. |
+| `share-land` | `true` | When many players teleport at the same moment and no ready spot is left, up to five of them land on the same land, about 45 blocks from each other. After 30 seconds nobody else is sent there, so nobody lands next to a new base. With `false`, everyone gets a place far from the others and waits until it is found. |
 | `avoid-claims` | `true` | Never land in a claim or region of WorldGuard, GriefPrevention, GriefDefender, HuskClaims, HuskTowns, Lands, Residence or Towny. |
 | `unsafe-blocks` | `[]` | More blocks to never land on or in. Lava, water, cactus, leaves, magma and so on are already known. |
 | `landing-protection` | `5` | Seconds after arriving in which falling or being stuck in a block does no damage. Attacks always do. |
