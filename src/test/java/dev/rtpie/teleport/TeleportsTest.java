@@ -156,6 +156,67 @@ class TeleportsTest {
     }
 
     @Test
+    void everyWorldHasItsOwnCooldownIfTheOwnerWantsThat() {
+        server.addFlatWorld("mining");
+        config("defaults: { delay: 0 }\ncooldown-per-world: true");
+        player.performCommand("rtp");
+        player.messages();
+        player.performCommand("rtp world");
+        assertTrue(player.messages().contains("again in"));
+        player.performCommand("rtp mining");
+        assertEquals("mining", player.getWorld().getName());
+
+        config("defaults: { delay: 0 }\ncooldown-per-world: false"); // the last one counts everywhere, from the next moment
+        server.addFlatWorld("third");
+        player.messages();
+        player.performCommand("rtp third");
+        assertTrue(player.messages().contains("again in"));
+    }
+
+    @Test
+    void onePermissionForOneBiome() throws InterruptedException {
+        config("defaults: { delay: 0, cooldown: 0 }\nready-spots: 0");
+        world.desert = (x, z) -> x < 0 ? 1 : 0;
+        player.addAttachment(plugin, "rtpie.biome.desert", true);
+        assertEquals(List.of("desert"), plugin.getCommand("rtp").tabComplete(player, "rtp", new String[] {"d"}));
+        assertEquals(List.of(), plugin.getCommand("rtp").tabComplete(player, "rtp", new String[] {"p"}));
+        player.performCommand("rtp world plains");
+        assertTrue(player.messages().contains("don't have permission"));
+        player.performCommand("rtp desert");
+        for (int i = 0; i < 100 && !hasMoved(); i++) {
+            Thread.sleep(10);
+            seconds(1);
+        }
+        assertTrue(player.getLocation().getX() < 0 && hasMoved());
+    }
+
+    @Test
+    void aReloadSaysInTheChatWhatIsWrong() throws IOException {
+        player.setOp(true);
+        Files.writeString(plugin.getDataPath().resolve("config.yml"), "defaults: { cooldwon: 5, cost: 10 }\nready-spots: many");
+        player.performCommand("rtpie reload");
+        String answer = player.messages();
+        assertTrue(answer.contains("Mistakes in the files: 3"), answer);
+        assertTrue(answer.contains("- config.yml: defaults.cooldwon: there is no such setting"), answer);
+        assertTrue(answer.contains("- config.yml: ready-spots: 'many' is not a number, using 5"), answer);
+        assertTrue(answer.contains("there is no Vault with an economy"), answer);
+
+        Files.writeString(plugin.getDataPath().resolve("config.yml"), "ready-spots: 5\ndefaults: { cooldown: [");
+        player.performCommand("rtpie reload");
+        answer = player.messages();
+        assertTrue(answer.contains("Nothing was reloaded") && answer.contains("- config.yml cannot be read: line "), answer);
+
+        Files.writeString(plugin.getDataPath().resolve("config.yml"), "worlds: { a: 1, b: 1, c: 1, d: 1, e: 1, f: 1 }");
+        player.performCommand("rtpie reload");
+        answer = player.messages();
+        assertTrue(answer.contains("and 4 more") && answer.lines().filter(line -> line.startsWith("- ")).count() == 8, answer); // each does nothing, and is not there
+
+        Files.writeString(plugin.getDataPath().resolve("config.yml"), "ready-spots: 5");
+        player.performCommand("rtpie reload");
+        assertEquals("RTPie » Reloaded.\n", player.messages());
+    }
+
+    @Test
     void onlyOneTeleportAtATime() {
         player.performCommand("rtp");
         player.performCommand("rtp");
@@ -183,7 +244,7 @@ class TeleportsTest {
         player.disconnect();
         world.chunk.complete(null);
         seconds(1);
-        assertEquals(0, plugin.cooldowns().remaining(player.getUniqueId(), 1000));
+        assertEquals(0, plugin.cooldowns().remaining(player.getUniqueId(), null, 1000));
     }
 
     @Test
@@ -214,8 +275,8 @@ class TeleportsTest {
             assertTrue(player.messages().contains("you moved"));
         }
         // a ready spot is looked at again, which loads the 3 x 3 chunks around it. One spot was found while the first was out,
-        // with 7 x 7 chunks, of which four are looked at for more spots
-        assertTrue(world.chunksLoaded - before <= 60 * 10 + 1 + 49 + 4, "chunks " + (world.chunksLoaded - before));
+        // with 7 x 7 chunks, of which eight are looked at for more spots
+        assertTrue(world.chunksLoaded - before <= 60 * 10 + 1 + 49 + 8, "chunks " + (world.chunksLoaded - before));
         player.performCommand("rtp");
         player.disconnect();
         assertTrue(ready() >= 5);
@@ -294,7 +355,10 @@ class TeleportsTest {
         assertEquals(running + 1, world.chunksLoaded); // the next one had its turn
         world.chunk = CompletableFuture.completedFuture(null);
         chunk.complete(null);
-        seconds(1);
+        server.getScheduler().performTicks(2);
+        long landed = players.stream().filter(one -> one.getLocation().getX() != start.getX()).count();
+        assertTrue(landed > 0 && landed < 10, "landed " + landed); // they take turns, so no tick gets long
+        seconds(2);
         for (TestServer.TestPlayer one : players.subList(1, 50)) assertTrue(one.messages().contains("Teleported to"));
     }
 
@@ -406,13 +470,13 @@ class TeleportsTest {
     private List<Location> landTogether(int players) {
         seconds(10);
         assertEquals(1, ready());
-        List<Location> landed = new ArrayList<>();
+        List<TestServer.TestPlayer> friends = new ArrayList<>();
         for (int i = 0; i < players; i++) {
-            TestServer.TestPlayer one = server.join("Friend" + i);
-            one.performCommand("rtp");
-            landed.add(one.getLocation());
+            friends.add(server.join("Friend" + i));
+            friends.getLast().performCommand("rtp");
         }
-        return landed;
+        seconds(1);
+        return friends.stream().map(TestServer.TestPlayer::getLocation).toList();
     }
 
     private static List<Double> distancesToFirst(List<Location> landed) {
@@ -422,10 +486,14 @@ class TeleportsTest {
     @Test
     void aGroupSharesTheLandWhenNoSpotIsLeft() {
         config("defaults: { delay: 0, radius: { min: 2000 } }\nready-spots: 1");
-        List<Location> landed = landTogether(6);
-        for (Double apart : distancesToFirst(landed.subList(0, 5))) assertTrue(apart > 16 && apart < 48, "apart " + apart);
-        assertEquals(5, landed.stream().limit(5).distinct().count());
-        assertTrue(distancesToFirst(landed).getLast() > 48, landed.toString()); // there are only five on that land
+        List<Location> landed = landTogether(10);
+        List<Double> apart = distancesToFirst(landed);
+        for (Double one : apart.subList(0, 8)) assertTrue(one > 16 && one < 48, "apart " + one);
+        assertEquals(9, landed.stream().limit(9).distinct().count());
+        for (int i = 1; i <= 4; i++) { // the first ones are in the corners
+            assertTrue(Math.abs(landed.get(i).getX() - landed.getFirst().getX()) > 16 && Math.abs(landed.get(i).getZ() - landed.getFirst().getZ()) > 16);
+        }
+        assertTrue(apart.getLast() > 48, landed.toString()); // there are only nine on that land
     }
 
     @Test
@@ -466,7 +534,7 @@ class TeleportsTest {
     void anAdminCanSendAnyoneAnywhere() {
         server.addFlatWorld("closed");
         config("worlds: { closed: { enabled: false } }");
-        plugin.cooldowns().start(player.getUniqueId());
+        plugin.cooldowns().start(player.getUniqueId(), "world");
         server.dispatchCommand(server.getConsoleSender(), "rtpie send Steve closed");
         seconds(1);
         assertEquals("closed", player.getWorld().getName());

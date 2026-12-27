@@ -12,7 +12,7 @@ defaults:
     min: auto
     max: auto
   search: auto           # surface, cave, or auto: caves in the nether and the surface everywhere else
-  cooldown: 300          # seconds between two teleports, wherever they go. Operators do not have to wait
+  cooldown: 300          # seconds between two teleports. Operators do not have to wait
   delay: 3               # seconds to stand still first
   cost: 0                # needs Vault and an economy plugin
   free-fall: 0           # arrive this many blocks up in the air and fall down unharmed. Not in caves
@@ -44,12 +44,19 @@ groups:
 # When this is on, going to another world with "/rtp <world>" needs the permission rtpie.world.<world>.
 per-world-permission: false
 
+# Every world has a cooldown of its own. With false, a teleport anywhere counts for all of them.
+cooldown-per-world: true
+
+# "/rtp menu" opens a menu to choose where to go, which you can change in the menus folder. With true, "/rtp" opens it too,
+# instead of teleporting players right away.
+menu-on-rtp: false
+
 # How many safe spots to find in advance for every area, so /rtp does not have to search, and players see the
 # land around them as soon as they arrive. 0 for none.
 # In worlds that players use, there is one for everyone online, up to 50.
 ready-spots: 5
 
-# When many players teleport at the same moment and no spot is left, they land on the same land, about 45 blocks from each
+# When many players teleport at the same moment and no spot is left, they land on the same land, 25 to 45 blocks from each
 # other. With false, everyone still gets a place far away from the others, but has to wait until it is found.
 share-land: true
 

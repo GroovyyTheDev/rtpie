@@ -9,7 +9,8 @@ Put the jar in `plugins`, start the server, and players can use `/rtp`.
 
 - `/rtp` rarely has to wait for a search: safe spots are found in advance, one for every player online.
 - Players do not land in lava, water, leaves or a tree trunk, outside the world border, or in a claim of WorldGuard, GriefPrevention, GriefDefender, HuskClaims, HuskTowns, Lands, Residence or Towny.
-- Every setting of a teleport can differ per world and per rank. A typo is named in the console, and `/rtpie info` shows what the settings work out to.
+- `/rtp menu` opens a menu of worlds and biomes, locked or unlocked by permission. You can change all of it, in files written like those of DeluxeMenus.
+- Every setting of a teleport can differ per world and per rank. `/rtpie reload` lists every mistake in the files in the chat, and `/rtpie info` shows what the settings work out to.
 
 ## Install
 
@@ -18,7 +19,7 @@ Put the jar in `plugins`, start the server, and players can use `/rtp`.
 
 One jar for Paper, Purpur and Folia, from 1.21.4 to the newest 26.x. Needs Java 21 or newer. Tested with players on Paper 1.21.4, 1.21.11 and 26.3 and on Folia 1.21.11 and 26.3, and without players on the Paper 26.4.1 beta. Vault, PlaceholderAPI and the claim plugins above are used when they are installed.
 
-Players land 250 to 5000 blocks from spawn, after standing still for 3 seconds, once every 5 minutes. The nether works too and searches in caves. The End is off until you turn it on, because `/rtp` would let players skip the stronghold.
+Players land 250 to 5000 blocks from spawn, after standing still for 3 seconds, once every 5 minutes in each world. The nether works too and searches in caves. The End is off until you turn it on, because `/rtp` would let players skip the stronghold.
 
 ## Commands
 
@@ -26,11 +27,12 @@ Players land 250 to 5000 blocks from spawn, after standing still for 3 seconds, 
 | --- | --- | --- |
 | `/rtp`, `/wild` | Teleport to a random place in this world | `rtpie.use` (everyone) |
 | `/rtp <world>` | In another world | `rtpie.use`, and `rtpie.world.<world>` if `per-world-permission` is on |
-| `/rtp [world] <biome>` | To a biome, for example `/rtp cherry_grove` | `rtpie.use` and `rtpie.biome` (operators) |
+| `/rtp [world] <biome>` | To a biome, for example `/rtp cherry_grove` | `rtpie.use`, and `rtpie.biome` (operators) or `rtpie.biome.<name>` for one of them |
+| `/rtp menu` | Choose where to go. `menu-on-rtp: true` opens it with `/rtp` too | `rtpie.use` |
 | `/rtpie send <player> [world]` | Teleport someone, without delay, cooldown or cost. For portals, menus and command blocks | `rtpie.admin` (operators) |
 | `/rtpie info [world]` | What the settings work out to, and a test search | `rtpie.admin` |
 | `/rtpie reset <player>` | End someone's cooldown | `rtpie.admin` |
-| `/rtpie reload` | Read the files again | `rtpie.admin` |
+| `/rtpie reload` | Read the files again, and see what is wrong in them | `rtpie.admin` |
 
 More permissions: `rtpie.bypass.cooldown`, `rtpie.bypass.delay` and `rtpie.bypass.cost` (operators), `rtpie.world.*`, and `rtpie.group.<name>` for the groups in the config.
 
@@ -54,7 +56,7 @@ groups:
     delay: 0
 ```
 
-There is more: circles, centre, heights, biomes, cost, free fall, commands, first joins and respawns. See [Configuration](docs/CONFIGURATION.md) for everything, with examples. All texts are in `messages.yml`, in [MiniMessage](https://docs.papermc.io/adventure/minimessage/format).
+There is more: circles, centre, heights, biomes, cost, free fall, commands, first joins and respawns. See [Configuration](docs/CONFIGURATION.md) for everything, with examples. The menus are in the `menus` folder and all other texts in `messages.yml`, in [MiniMessage](https://docs.papermc.io/adventure/minimessage/format).
 
 **PlaceholderAPI:** `%rtpie_cooldown%` (seconds left), `%rtpie_cooldown_formatted%`, `%rtpie_ready%` and `%rtpie_cost%`.
 
@@ -68,9 +70,9 @@ What costs a server something is generating chunks. RTPie asks the world generat
 | Overworld, 32 at a time | 1.03 | 1.7 s | 64 spots in 24 s |
 | Nether caves, 8 at a time | 1.13 | 0.8 s | 32 spots in 5 s |
 
-Players rarely wait for that, because spots are found in advance, and the land around them is generated too. With `delay: 0`, a player is there after 0.05 s and sees the ground after 0.2 s. Without the land it was 3.2 s. When 20 players teleport at the same moment, half of them see it after 0.5 s and the last one after 0.7 s at most. Chunks load on the server's worker threads, and no teleport makes the main thread wait. Reading a placeholder takes 0.4 µs, and saving 10,000 cooldowns 6 ms.
+Players rarely wait for that, because spots are found in advance, and the land around them is generated too. With `delay: 0`, a player is there after 0.05 s and sees the ground after 0.2 s. Without the land it was 3.2 s. When 20 players teleport at the same moment, half of them see it after 0.5 s and the last one after 0.8 s. With 40 it is 0.9 s and 1.4 s. They leave two per tick, so the others on the server do not feel it. Chunks load on the server's worker threads, and no teleport makes the main thread wait. Reading a placeholder takes 0.4 µs, and saving 10,000 cooldowns 6 ms.
 
-<sub>Median of three rounds with RTPie 1.1.0 on Paper 1.21.11 with a new world, ready spots turned off, Ryzen 5 5500, 1.5 GB heap. A search in 1.2.0 costs the same. The times for ready spots are from 1.2.0 and those for 20 players from 1.3.0, on a cloud server with 4 cores and `ready-spots: 5`. Run the table yourself with [`bench/run.py`](bench/run.py).</sub>
+<sub>Median of three rounds with RTPie 1.1.0 on Paper 1.21.11 with a new world, ready spots turned off, Ryzen 5 5500, 1.5 GB heap. A search in 1.2.0 costs the same. The times for ready spots are from 1.2.0 and those for groups from 1.4.0 with a 4 GB heap, on a cloud server with 4 cores and `ready-spots: 5`. Run the table yourself with [`bench/run.py`](bench/run.py).</sub>
 
 ## Statistics
 

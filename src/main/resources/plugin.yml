@@ -11,7 +11,7 @@ softdepend: [Vault, PlaceholderAPI, WorldGuard, GriefPrevention, HuskClaims, Hus
 commands:
   rtp:
     description: Teleport to a random place
-    usage: /<command> [world] [biome]
+    usage: /<command> [menu|world] [biome]
     aliases: [wild]
   rtpie:
     description: Send players, look at the settings, reload
@@ -29,7 +29,7 @@ permissions:
     description: Go to every world, when per-world-permission is on
     default: op
   rtpie.biome:
-    description: Choose a biome with /rtp <biome>
+    description: Choose any biome with /rtp <biome>. rtpie.biome.<name> is for one of them
     default: op
   rtpie.bypass.cooldown:
     description: No cooldown

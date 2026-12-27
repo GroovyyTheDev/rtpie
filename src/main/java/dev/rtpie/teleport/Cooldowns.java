@@ -1,5 +1,7 @@
 package dev.rtpie.teleport;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -15,14 +17,29 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * When each player last teleported. Kept in cooldowns.txt, one "player=time" line each, so a restart does not reset
- * anyone's cooldown. A line that cannot be read costs that one player their cooldown and nothing else.
+ * When each player last teleported, to any world and to each of them. Kept in cooldowns.txt, one "player=time" or
+ * "player world=time" line each, so a restart does not reset anyone's cooldown. A line that cannot be read costs that one
+ * player their cooldown and nothing else.
  */
 public final class Cooldowns {
 
+    /** The world is empty for the last teleport to any of them. */
+    private record Use(UUID player, String world) {
+
+        static Use read(String text) {
+            int space = text.indexOf(' ');
+            return space < 0 ? new Use(UUID.fromString(text), "") : new Use(UUID.fromString(text.substring(0, space)), text.substring(space + 1));
+        }
+
+        @Override
+        public String toString() {
+            return world.isEmpty() ? player.toString() : player + " " + world;
+        }
+    }
+
     private final Path file;
     private final Logger logger;
-    private final Map<UUID, Long> lastUse = new ConcurrentHashMap<>();
+    private final Map<Use, Long> lastUse = new ConcurrentHashMap<>();
     private volatile boolean changed = false;
 
     public Cooldowns(Path file, Logger logger) {
@@ -34,9 +51,9 @@ public final class Cooldowns {
         if (!Files.exists(file)) return;
         try {
             for (String line : new String(Files.readAllBytes(file), StandardCharsets.UTF_8).lines().toList()) {
-                int split = line.indexOf('=');
+                int split = line.lastIndexOf('=');
                 try {
-                    lastUse.put(UUID.fromString(line.substring(0, split)), Long.parseLong(line.substring(split + 1).trim()));
+                    lastUse.put(Use.read(line.substring(0, split)), Long.parseLong(line.substring(split + 1).trim()));
                 } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
                     logger.warning("cooldowns.txt: skipping a line that is damaged: " + line);
                 }
@@ -46,27 +63,35 @@ public final class Cooldowns {
         }
     }
 
-    /** Milliseconds until the player can teleport again, 0 if they can now. */
-    public long remaining(UUID player, int cooldownSeconds) {
-        return remaining(player, cooldownSeconds, System.currentTimeMillis());
+    /**
+     * Milliseconds until the player can teleport again, 0 if they can now.
+     *
+     * @param world only teleports to this world count, or all of them if it is null
+     */
+    public long remaining(UUID player, @Nullable String world, int cooldownSeconds) {
+        return remaining(player, world, cooldownSeconds, System.currentTimeMillis());
     }
 
-    long remaining(UUID player, int cooldownSeconds, long now) {
-        Long last = lastUse.get(player);
+    long remaining(UUID player, @Nullable String world, int cooldownSeconds, long now) {
+        Use use = new Use(player, world == null ? "" : world);
+        Long last = lastUse.get(use);
         if (last != null && last > now) { // the clock of the server was ahead
-            lastUse.replace(player, last, now);
+            lastUse.replace(use, last, now);
             last = now;
         }
         return last == null ? 0 : Math.max(0, last + cooldownSeconds * 1000L - now);
     }
 
-    public void start(UUID player) {
-        lastUse.put(player, System.currentTimeMillis());
+    /** Both are kept, so the owner can change whether each world has its own cooldown at any time. */
+    public void start(UUID player, String world) {
+        long now = System.currentTimeMillis();
+        lastUse.put(new Use(player, ""), now);
+        lastUse.put(new Use(player, world), now);
         changed = true;
     }
 
     public void reset(UUID player) {
-        if (lastUse.remove(player) != null) changed = true;
+        if (lastUse.keySet().removeIf(use -> use.player.equals(player))) changed = true;
     }
 
     /**
@@ -80,7 +105,7 @@ public final class Cooldowns {
         long oldest = System.currentTimeMillis() - longestCooldown * 1000L;
         lastUse.values().removeIf(last -> last < oldest);
         List<String> lines = new ArrayList<>(lastUse.size());
-        lastUse.forEach((player, last) -> lines.add(player + "=" + last));
+        lastUse.forEach((use, last) -> lines.add(use + "=" + last));
         try {
             // into a second file first, so a crash halfway cannot damage the real one
             Files.createDirectories(file.getParent());

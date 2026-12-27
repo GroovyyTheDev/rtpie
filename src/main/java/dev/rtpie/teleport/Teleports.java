@@ -39,6 +39,8 @@ public final class Teleports {
     private static final long FREE_FALL_MILLIS = 60_000;
     /** After a teleport that was cancelled, if its search was for nothing. */
     private static final int PAUSE_MILLIS = 10_000;
+    private static final long TICK_NANOS = 50_000_000;
+    private static final int LEAVING_PER_TICK = 2;
 
     /** One teleport on its way. A player has at most one, and it ends by being taken out of {@link #journeys}. */
     private static final class Journey {
@@ -77,6 +79,8 @@ public final class Teleports {
     private final Map<UUID, Landing> landings = new ConcurrentHashMap<>();
     /** Until when a player has to wait after a cancelled teleport. */
     private final Map<UUID, Long> pauses = new ConcurrentHashMap<>();
+    /** When the next player can leave without making the tick of the others longer. */
+    private long nextTurn = System.nanoTime();
 
     public Teleports(RTPiePlugin plugin) {
         this.plugin = plugin;
@@ -102,14 +106,13 @@ public final class Teleports {
             return;
         }
 
+        NamespacedKey biome = biomeName == null ? null : NamespacedKey.fromString(biomeName.toLowerCase(Locale.ROOT));
         if (!forced) {
-            if (!player.hasPermission("rtpie.use") || (biomeName != null && !player.hasPermission("rtpie.biome"))) {
+            if (!player.hasPermission("rtpie.use") || (biomeName != null && !mayChoose(player, biome))) {
                 tell(player, "no-permission");
                 return;
             }
-            // the world the player stands in needs no permission of its own, unless it leads somewhere else
-            boolean leaves = worldName != null || !world.equals(asked);
-            if (config.perWorldPermission && leaves && !(mayEnter(player, asked) && mayEnter(player, world))) {
+            if (!mayGo(player, asked, world, worldName != null, biome)) {
                 tell(player, "no-world-permission", "world", (mayEnter(player, asked) ? world : asked).getName());
                 return;
             }
@@ -120,19 +123,14 @@ public final class Teleports {
         }
 
         Rules rules = config.rules(world.getName(), player);
-        NamespacedKey biome = biomeName == null ? null : NamespacedKey.fromString(biomeName.toLowerCase(Locale.ROOT));
         if (biomeName != null && (biome == null || !plugin.finder().biomes(world, rules.search()).contains(biome))) {
             tell(player, "unknown-biome", "biome", biomeName, "world", world.getName());
             return;
         }
-        boolean cooldown = !forced && rules.cooldown() > 0 && !player.hasPermission("rtpie.bypass.cooldown");
-        if (cooldown) {
-            long pause = pauses.getOrDefault(player.getUniqueId(), 0L) - System.currentTimeMillis();
-            long left = Math.max(pause, plugin.cooldowns().remaining(player.getUniqueId(), rules.cooldown()));
-            if (left > 0) {
-                tell(player, "cooldown", "time", TimeFormat.format(left));
-                return;
-            }
+        long left = forced ? 0 : waiting(player, world);
+        if (left > 0) {
+            tell(player, "cooldown", "time", TimeFormat.format(left));
+            return;
         }
         Money money = rules.cost() > 0 && !forced && !player.hasPermission("rtpie.bypass.cost") ? plugin.money() : null;
         double cost = money == null ? 0 : rules.cost();
@@ -141,7 +139,7 @@ public final class Teleports {
             return;
         }
 
-        Journey journey = new Journey(player, world, rules, cost, cooldown);
+        Journey journey = new Journey(player, world, rules, cost, !forced && hasCooldown(player, rules));
         Journey other = journeys.get(player.getUniqueId());
         if (forced && other != null && other.cancellable) drop(other);
         if (journeys.putIfAbsent(player.getUniqueId(), journey) != null) {
@@ -164,6 +162,36 @@ public final class Teleports {
         journey.countdown = player.getScheduler().runAtFixedRate(plugin, task -> countDown(journey, search), () -> drop(journey),
                 COUNTDOWN_TICKS, COUNTDOWN_TICKS);
         if (journey.countdown == null) drop(journey); // they are leaving
+    }
+
+    /**
+     * Whether a player has the permissions for a teleport.
+     *
+     * @param world where the one that was asked for leads
+     * @param named whether the player named the world. The one they stand in needs no permission, unless it leads elsewhere
+     */
+    public boolean mayGo(Player player, World asked, World world, boolean named, @Nullable NamespacedKey biome) {
+        if (!player.hasPermission("rtpie.use") || biome != null && !mayChoose(player, biome)) return false;
+        boolean leaves = named || !world.equals(asked);
+        return !plugin.config().perWorldPermission || !leaves || mayEnter(player, asked) && mayEnter(player, world);
+    }
+
+    /** Milliseconds until a player can teleport to this world again. */
+    public long waiting(Player player, World world) {
+        Rules rules = plugin.config().rules(world.getName(), player);
+        if (!hasCooldown(player, rules)) return 0;
+        long pause = pauses.getOrDefault(player.getUniqueId(), 0L) - System.currentTimeMillis();
+        return Math.max(Math.max(0, pause), plugin.cooldown(player, world.getName(), rules));
+    }
+
+    private static boolean hasCooldown(Player player, Rules rules) {
+        return rules.cooldown() > 0 && !player.hasPermission("rtpie.bypass.cooldown");
+    }
+
+    /** rtpie.biome is for all of them, and rtpie.biome.desert for one. */
+    public static boolean mayChoose(Permissible player, @Nullable NamespacedKey biome) {
+        String permission = "rtpie.biome." + (biome == null ? "" : biome.asMinimalString());
+        return player.isPermissionSet(permission) ? player.hasPermission(permission) : player.hasPermission("rtpie.biome");
     }
 
     public static boolean mayEnter(Permissible player, World world) {
@@ -238,22 +266,36 @@ public final class Teleports {
     }
 
     private void landWhenFound(Journey journey, CompletableFuture<SpotFinder.Result> search) {
-        search.whenComplete((result, error) -> onPlayerThread(journey.player, () -> {
-            if (journeys.get(journey.player.getUniqueId()) != journey) return;
-            journey.cancellable = false;
-            journey.search = null;
-            boolean leaving = false;
-            try {
-                if (error != null) plugin.getLogger().log(Level.WARNING, "The search for " + journey.player.getName() + " failed", error);
-                if (error != null || result.spot() == null) tell(journey.player, "failed");
-                else leaving = leave(journey, result.spot().clone());
-                if (error == null && !leaving && journey.keeps) giveBack(journey, result);
-            } catch (RuntimeException problem) {
-                plugin.getLogger().log(Level.WARNING, "The teleport of " + journey.player.getName() + " failed", problem);
-            } finally {
-                if (!leaving) end(journey);
-            }
-        }));
+        search.whenComplete((result, error) -> {
+            int ticks = error == null && result.spot() != null ? turn() : 0;
+            if (ticks == 0) onPlayerThread(journey.player, () -> land(journey, result, error));
+            else if (plugin.isEnabled()) journey.player.getScheduler().execute(plugin, () -> land(journey, result, error), null, ticks);
+        });
+    }
+
+    /** In how many ticks a player can leave. A large group in one tick would be felt by everyone on the server. */
+    private synchronized int turn() {
+        long now = System.nanoTime();
+        long turn = Math.max(now, nextTurn);
+        nextTurn = turn + TICK_NANOS / LEAVING_PER_TICK;
+        return (int) ((turn - now) / TICK_NANOS);
+    }
+
+    private void land(Journey journey, @Nullable SpotFinder.Result result, @Nullable Throwable error) {
+        if (journeys.get(journey.player.getUniqueId()) != journey) return;
+        journey.cancellable = false;
+        journey.search = null;
+        boolean leaving = false;
+        try {
+            if (error != null) plugin.getLogger().log(Level.WARNING, "The search for " + journey.player.getName() + " failed", error);
+            if (error != null || result.spot() == null) tell(journey.player, "failed");
+            else leaving = leave(journey, result.spot().clone());
+            if (error == null && !leaving && journey.keeps) giveBack(journey, result);
+        } catch (RuntimeException problem) {
+            plugin.getLogger().log(Level.WARNING, "The teleport of " + journey.player.getName() + " failed", problem);
+        } finally {
+            if (!leaving) end(journey);
+        }
     }
 
     /** @return true once the player is on the way and {@link #arrive} will end the journey */
@@ -296,7 +338,7 @@ public final class Teleports {
         end(journey);
         Player player = journey.player;
         Config config = plugin.config();
-        if (journey.startsCooldown) plugin.cooldowns().start(player.getUniqueId());
+        if (journey.startsCooldown) plugin.cooldowns().start(player.getUniqueId(), journey.world.getName());
         long now = System.currentTimeMillis();
         landings.put(player.getUniqueId(), new Landing(now + config.landingProtection * 1000L, falls ? now + FREE_FALL_MILLIS : 0));
 

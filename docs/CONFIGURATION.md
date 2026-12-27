@@ -2,11 +2,11 @@
 
 RTPie works without touching anything. This page is for when you want something different.
 
-There are two files in `plugins/RTPie`: `config.yml` and `messages.yml`. After a change, run `/rtpie reload`.
+In `plugins/RTPie` are `config.yml`, `messages.yml` and a folder with the [menus](#menus). After a change, run `/rtpie reload`. It lists every mistake in the chat, and the console has them too.
 
 - **A typo is named.** `config.yml: defaults.cooldwon: there is no such setting, it does nothing`.
 - **A value that makes no sense is replaced and named.** `worlds.world.radius: min (900) is not below max (500), using 0 to 500`.
-- **A file that is not valid YAML changes nothing.** The settings in use stay, and the console says which line is wrong.
+- **A file that is not valid YAML changes nothing.** The settings in use stay, and you see which line is wrong.
 - **`/rtpie info <world>` shows the outcome:** the area in numbers, which claim plugins are asked, and a test search with the reasons places were turned down.
 
 ## How the layers work
@@ -28,7 +28,7 @@ Worlds that are not listed use the defaults, except worlds of the End, which are
 | `radius.min`, `radius.max` | `250`, `5000` | The distance to the centre, in blocks. The world border always applies too. |
 | `y.min`, `y.max` | `auto` | The heights to land between. |
 | `search` | `auto` | `surface`, `cave`, or `auto`: caves in the nether, the surface everywhere else. |
-| `cooldown` | `300` | Seconds between two teleports. It is one cooldown for all worlds, and the world that a player wants to go to decides how long it is. Survives restarts. Operators have none, because of `rtpie.bypass.cooldown`. |
+| `cooldown` | `300` | Seconds between two teleports. The world that a player wants to go to decides how long it is. Survives restarts. Operators have none, because of `rtpie.bypass.cooldown`. |
 | `delay` | `3` | Seconds to stand still first. |
 | `cost` | `0` | Needs Vault and an economy plugin. Paid back if the teleport fails. |
 | `free-fall` | `0` | Arrive this many blocks up and fall down unharmed. Ignored in caves. |
@@ -48,8 +48,10 @@ Only for `worlds.<name>`:
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `per-world-permission` | `false` | Going to another world needs `rtpie.world.<world>`. |
+| `cooldown-per-world` | `true` | A teleport only starts the cooldown of the world it leads to. With `false`, it counts for all worlds, and so it does in a `config.yml` from before 1.4.0 until you add this line. |
+| `menu-on-rtp` | `false` | `/rtp` without anything behind it opens the [menu](#menus) instead of teleporting right away. |
 | `ready-spots` | `5` | How many safe spots to find in advance for every area. The land around them, 7 x 7 chunks, is generated too, so players see it as soon as they arrive. Worlds that players use get one for everyone online, up to 50. `0` searches when someone asks. |
-| `share-land` | `true` | When many players teleport at the same moment and no ready spot is left, up to five of them land on the same land, about 45 blocks from each other. After 30 seconds nobody else is sent there, so nobody lands next to a new base. With `false`, everyone gets a place far from the others and waits until it is found. |
+| `share-land` | `true` | When many players teleport at the same moment and no ready spot is left, up to nine of them land on the same land, about 25 to 45 blocks from each other. After 30 seconds nobody else is sent there, so nobody lands next to a new base. With `false`, everyone gets a place far from the others and waits until it is found. |
 | `avoid-claims` | `true` | Never land in a claim or region of WorldGuard, GriefPrevention, GriefDefender, HuskClaims, HuskTowns, Lands, Residence or Towny. |
 | `unsafe-blocks` | `[]` | More blocks to never land on or in. Lava, water, cactus, leaves, magma and so on are already known. |
 | `landing-protection` | `5` | Seconds after arriving in which falling or being stuck in a block does no damage. Attacks always do. |
@@ -98,9 +100,122 @@ worlds:
 
 **A portal or menu that sends players:** let the console or a command block run `/rtpie send <player> [world]`. It ignores delay, cooldown, cost and permissions.
 
-**A biome of their choice:** give players the permission `rtpie.biome`, and they can use `/rtp desert` or `/rtp <world> desert`. Tab lists the biomes. It goes by the world generator, so it does not work in a world that was made with another one. It costs a little more than a normal teleport, because there is no ready spot for it, so someone who cancels one waits 10 seconds before the next `/rtp`.
+**A biome of their choice:** give players the permission `rtpie.biome`, or for example `rtpie.biome.desert` for one of them, and they can use `/rtp desert` or `/rtp <world> desert`. Tab lists the biomes. It goes by the world generator, so it does not work in a world that was made with another one. It costs a little more than a normal teleport, because there is no ready spot for it, so someone who cancels one waits 10 seconds before the next `/rtp`.
 
 **The End:** it is turned off, because `/rtp` would let players skip the stronghold. Set `worlds.world_the_end.enabled: true` and players land on the outer islands. If your End has another name, copy the whole `world_the_end` section and change the name.
+
+## Menus
+
+Every file in `plugins/RTPie/menus` is a menu. `rtp.yml` opens with `/rtp menu`. Add as many as you like: `biomes.yml` is an example, and opens with `[menu] biomes` on an item.
+
+They are written like the menus of DeluxeMenus, so most items can be copied over.
+
+```yaml
+menu_title: "<gradient:hotpink:gold>Where to?"
+size: 27          # 9, 18, 27, 36, 45 or 54
+
+places:
+  slots: 10-16    # the worlds go here
+  unlocked:
+    display_name: "&a{title}"
+    lore: ["&7Click to teleport"]
+    click_commands: "[rtp]"
+  waiting:
+    display_name: "&e{title}"
+    lore: ["&7Again in &f{time}"]
+  locked:
+    material: gray_dye
+    display_name: "&c{title}"
+    lore: ["&cLocked. &7You need &f{permission}"]
+
+items:
+  mining: { world: mining, slot: 22, material: iron_pickaxe, display_name: "&6Mining world" }
+  filler: { material: black_stained_glass_pane, slots: 0-26, display_name: " " }   # the last one
+```
+
+If two items want the same slot, the one higher up in the file gets it, so an item that fills the menu has to stay at the end. `/rtpie reload` names items that never show because of another one.
+
+An open menu follows what changes, such as a cooldown, a new permission or a placeholder, once a second.
+
+### Worlds, biomes and pages
+
+Every world that `/rtp` works in fills one of the `slots` by itself, unless it only leads to another one. A slot is a number, counted from 0 at the top left. Write one (`13`), some of them (`0-8`) or a list (`["10-16", "19-25", 31]`). Leave `slots` out if you want to place everything yourself.
+
+When all the slots are full, the menu gets another page by itself, so it needs an item with `[next]` and one with `[previous]`. They only show when there is a page to go to.
+
+`unlocked`, `waiting` and `locked` say how a place looks for a player who can go there, has a cooldown left, or doesn't have the permission. What `waiting` and `locked` leave out is the same as in `unlocked`, also the click. Without a `material`, a world is a grass block, netherrack or end stone.
+
+A world is locked without `rtpie.world.<world>`, but only with `per-world-permission: true`. A biome is locked without `rtpie.biome` or `rtpie.biome.<name>`.
+
+An item with a `world`, a `biome` or both leads there, and looks like the other places except for what it changes. If `locked` or `waiting` of `places` has a `material`, it counts for these items too, unless they have a `locked` or `waiting` of their own. A world with an item is not in the slots above. A biome without a `world` is for the world the player is in, and only shows if that has it:
+
+```yaml
+items:
+  cherry:
+    biome: cherry_grove
+    world: world
+    slot: 15
+    material: cherry_sapling
+    locked: { material: iron_bars, display_name: "<red>Only for VIP" }
+```
+
+### Items
+
+| Setting | What it does |
+| --- | --- |
+| `material` | An item, `head-<player>`, or `basehead-<texture>` for a head from a website |
+| `slot`, `slots` | Where it is |
+| `page` | Only on this page. Without this, on all of them |
+| `priority` | If several items want a slot, the one with the lowest number that can be seen gets it. Those without a number come last, in the order of the file. The worlds in the `slots` of `places` come before all of them |
+| `display_name`, `lore`, `amount`, `glow` | How it looks |
+| `model_data`, `item_model` | For resource packs |
+| `view_requirement` | Who can see it |
+| `click_requirement` | Who can click it, with `deny_commands` for the others |
+| `click_commands` | What every click does. Also `left_`, `right_`, `shift_left_`, `shift_right_` and `middle_click_commands` |
+
+### Clicks
+
+| Click | What it does |
+| --- | --- |
+| `[rtp]` | Closes the menu and teleports the player, to the world and biome of the item if it has any. Permissions, cooldown, cost and delay count as with the command |
+| `[player] <command>`, `[console] <command>` | Runs a command as the player or the console |
+| `[message] <text>`, `[broadcast] <text>` | Writes to the player or to everyone |
+| `[sound] <sound> <volume> <pitch>` | Such as `ui.button.click 0.5 1` |
+| `[menu] <menu>`, `[close]` | Opens another menu, or closes this one |
+| `[next]`, `[previous]` | Goes to another page |
+
+The next click counts when the commands of the last one have run, so something for one use cannot be taken twice. That does not cover a `[console]` command that finishes its work later, for example after asking a database.
+
+In commands, do not use placeholders that players can choose, such as a nickname. One with spaces in it changes the command. `{player}` is safe.
+
+### Requirements
+
+```yaml
+view_requirement:
+  requirements:
+    rank: { type: has permission, permission: group.vip }
+    level: { type: ">=", input: "%player_level%", output: "10" }
+```
+
+All of them have to be met. The types are `has permission`, `string equals`, `string equals ignorecase`, `string contains`, `==`, `!=`, `>`, `>=`, `<` and `<=`. With a `!` in front, the ones in words are the other way around.
+
+### Values
+
+| Value | |
+| --- | --- |
+| `{title}` | The name of the place: "Overworld", "Nether" and "The End", and others such as "Cherry Grove" for `cherry_grove` |
+| `{world}`, `{biome}` | Their names in the game |
+| `{permission}` | The permission for the place |
+| `{time}`, `{cooldown}` | How long the player still has to wait, and the whole cooldown |
+| `{cost}` | What a teleport there costs |
+| `{player}` | The name of the player |
+| `{page}`, `{pages}` | This page, and how many there are. Not in `menu_title` |
+
+On an item without a place, they are about the world the player is in. Placeholders of PlaceholderAPI work everywhere too.
+
+### Colours
+
+In menus and in `messages.yml`: `<red>`, `<#33ccff>`, the colour names of HTML such as `<hotpink>`, `<gradient:red:gold>`, `&c`, `&#33ccff`, `{#33ccff}` and `#33ccffHello`.
 
 ## When something is not right
 

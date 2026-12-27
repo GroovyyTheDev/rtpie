@@ -1,0 +1,74 @@
+# The menu of /rtp menu. It is written like a menu of DeluxeMenus, so most items can be copied from one to the other.
+# You can add as many menus as you like: put another file next to this one, like biomes.yml, and open it with
+# "[menu] biomes" on an item. Everything is explained here:
+# https://github.com/GroovyyTheDev/rtpie/blob/main/docs/CONFIGURATION.md#menus
+#
+# Colours, everywhere: <red>, <#33ccff>, <hotpink>, <gradient:red:gold>, &c, &#33ccff, {#33ccff} and #33ccffHello.
+# Values: {title} {world} {biome} {permission} {time} {cooldown} {cost} {player} {page} {pages}, and those of PlaceholderAPI.
+
+menu_title: "Random teleport"
+size: 27
+
+# How worlds and biomes look, here and on the items below.
+places:
+  # Every world that /rtp works in goes here by itself. One slot, some of them (0-8) or a list (["10-16", "19-25"]). Slots
+  # are counted from 0, at the top left. When they are full, the menu gets another page.
+  slots: 10-16
+  unlocked:
+    display_name: "<green>{title}"
+    lore:
+      - "<gray>Click to teleport"
+    click_commands:
+      - "[rtp]"
+  # What waiting and locked do not say is the same as in unlocked.
+  waiting:
+    display_name: "<yellow>{title}"
+    lore:
+      - "<gray>Again in <white>{time}"
+    click_commands:
+      - "[sound] entity.villager.no 0.5"
+  # For players without the permission. For worlds, that is only checked with per-world-permission: true in config.yml.
+  locked:
+    material: gray_dye
+    display_name: "<red>{title}"
+    lore:
+      - "<red>Locked"
+    click_commands:
+      - "[sound] entity.villager.no 0.5"
+
+# Everything else, on every page, or on one if you write for example page: 2. The arrows only show when there is a page to
+# go to. If two items want the same slot, the one higher up in the file gets it.
+items:
+  # A world with a look of its own. It is then not in the slots above.
+  # mining:
+  #   world: mining
+  #   slot: 22
+  #   material: iron_pickaxe
+  #   display_name: "<gold>Mining world"
+  biomes:
+    material: cherry_sapling
+    slot: 22
+    display_name: "<light_purple>Biomes"
+    lore:
+      - "<gray>Choose where you land"
+    # Without these lines everyone can see which biomes there are, and they are locked for players without the permission.
+    view_requirement:
+      requirements:
+        biomes: { type: has permission, permission: rtpie.biome }
+    click_commands:
+      - "[menu] biomes"
+      - "[sound] ui.button.click 0.5"
+  previous:
+    material: arrow
+    slot: 18
+    display_name: "<white>Previous page"
+    click_commands:
+      - "[previous]"
+      - "[sound] item.book.page_turn 0.5"
+  next:
+    material: arrow
+    slot: 26
+    display_name: "<white>Next page"
+    click_commands:
+      - "[next]"
+      - "[sound] item.book.page_turn 0.5"

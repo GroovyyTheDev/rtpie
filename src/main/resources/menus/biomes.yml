@@ -1,0 +1,55 @@
+# Biomes to choose from. Players need the permission rtpie.biome for all of them, or for example rtpie.biome.desert for one.
+# An item only shows in worlds that have its biome, so those of the overworld and the nether can have the same slots.
+# rtp.yml explains the rest.
+
+menu_title: "Biomes"
+size: 36
+
+places:
+  unlocked:
+    display_name: "<green>{title}"
+    lore:
+      - "<gray>Click to teleport"
+    click_commands:
+      - "[rtp]"
+  waiting:
+    display_name: "<yellow>{title}"
+    lore:
+      - "<gray>Again in <white>{time}"
+    click_commands:
+      - "[sound] entity.villager.no 0.5"
+  locked:
+    material: gray_dye
+    display_name: "<red>{title}"
+    lore:
+      - "<red>Locked"
+    click_commands:
+      - "[sound] entity.villager.no 0.5"
+
+items:
+  plains: { biome: plains, slot: 10, material: grass_block }
+  forest: { biome: forest, slot: 11, material: oak_sapling }
+  birch_forest: { biome: birch_forest, slot: 12, material: birch_sapling }
+  dark_forest: { biome: dark_forest, slot: 13, material: dark_oak_sapling }
+  taiga: { biome: taiga, slot: 14, material: spruce_sapling }
+  jungle: { biome: jungle, slot: 15, material: jungle_sapling }
+  savanna: { biome: savanna, slot: 16, material: acacia_sapling }
+  cherry_grove: { biome: cherry_grove, slot: 19, material: cherry_sapling }
+  flower_forest: { biome: flower_forest, slot: 20, material: poppy }
+  desert: { biome: desert, slot: 21, material: cactus }
+  badlands: { biome: badlands, slot: 22, material: red_sand }
+  swamp: { biome: swamp, slot: 23, material: lily_pad }
+  mushroom_fields: { biome: mushroom_fields, slot: 24, material: red_mushroom }
+  snowy_plains: { biome: snowy_plains, slot: 25, material: snowball }
+  nether_wastes: { biome: nether_wastes, slot: 11, material: netherrack }
+  crimson_forest: { biome: crimson_forest, slot: 12, material: crimson_fungus }
+  warped_forest: { biome: warped_forest, slot: 13, material: warped_fungus }
+  soul_sand_valley: { biome: soul_sand_valley, slot: 14, material: soul_sand }
+  basalt_deltas: { biome: basalt_deltas, slot: 15, material: basalt }
+  back:
+    material: arrow
+    slot: 31
+    display_name: "<white>Back"
+    click_commands:
+      - "[menu] rtp"
+      - "[sound] ui.button.click 0.5"

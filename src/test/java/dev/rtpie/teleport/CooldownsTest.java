@@ -34,44 +34,57 @@ class CooldownsTest {
     @Test
     void aCooldownCountsDown() {
         Cooldowns cooldowns = cooldowns();
-        assertEquals(0, cooldowns.remaining(player, 60));
-        cooldowns.start(player);
+        assertEquals(0, cooldowns.remaining(player, null, 60));
+        cooldowns.start(player, "world");
         long now = System.currentTimeMillis();
-        long left = cooldowns.remaining(player, 60, now);
+        long left = cooldowns.remaining(player, null, 60, now);
         assertTrue(left > 59_000 && left <= 60_000, "left " + left);
-        assertEquals(0, cooldowns.remaining(player, 60, now + 60_001));
+        assertEquals(0, cooldowns.remaining(player, null, 60, now + 60_001));
         cooldowns.reset(player);
-        assertEquals(0, cooldowns.remaining(player, 60, now));
+        assertEquals(0, cooldowns.remaining(player, null, 60, now));
     }
 
     @Test
     void cooldownsSurviveARestart() {
         Cooldowns before = cooldowns();
-        before.start(player);
+        before.start(player, "world");
         before.save(30 * DAY);
-        assertTrue(cooldowns().remaining(player, 30 * DAY) > 29L * DAY * 1000);
+        assertTrue(cooldowns().remaining(player, null, 30 * DAY) > 29L * DAY * 1000);
         assertFalse(Files.exists(dir.resolve("cooldowns.txt.tmp")));
+    }
+
+    @Test
+    void everyWorldIsKeptToo() {
+        Cooldowns before = cooldowns();
+        before.start(player, "my world=1");
+        before.save(DAY);
+        Cooldowns after = cooldowns();
+        assertTrue(after.remaining(player, "my world=1", 60) > 0);
+        assertTrue(after.remaining(player, null, 60) > 0);
+        assertEquals(0, after.remaining(player, "other", 60));
+        after.reset(player);
+        assertEquals(0, after.remaining(player, "my world=1", 60) + after.remaining(player, null, 60));
     }
 
     @Test
     void aDamagedLineOnlyCostsThatLine() throws Exception {
         Files.writeString(file(), "garbage\n" + player + "=" + System.currentTimeMillis() + "\n" + UUID.randomUUID() + "=12x\n=\n");
-        assertTrue(cooldowns().remaining(player, 60) > 0);
+        assertTrue(cooldowns().remaining(player, null, 60) > 0);
     }
 
     @Test
     void aByteThatIsNoTextOnlyCostsItsLine() throws Exception {
         Files.write(file(), new byte[] {'a', (byte) 0xff, '\n'});
         Files.writeString(file(), player + "=" + System.currentTimeMillis() + "\n", StandardOpenOption.APPEND);
-        assertTrue(cooldowns().remaining(player, 60) > 0);
+        assertTrue(cooldowns().remaining(player, null, 60) > 0);
     }
 
     @Test
     void aClockThatWasAheadLocksNobodyOut() throws Exception {
         Files.writeString(file(), player + "=" + (System.currentTimeMillis() + 1000L * DAY * 1000) + "\n");
         Cooldowns cooldowns = cooldowns();
-        assertTrue(cooldowns.remaining(player, 60) <= 60_000);
-        assertEquals(0, cooldowns.remaining(player, 60, System.currentTimeMillis() + 61_000));
+        assertTrue(cooldowns.remaining(player, null, 60) <= 60_000);
+        assertEquals(0, cooldowns.remaining(player, null, 60, System.currentTimeMillis() + 61_000));
     }
 
     @Test
@@ -79,7 +92,7 @@ class CooldownsTest {
         Files.writeString(file(), player + "=" + (System.currentTimeMillis() - 120_000) + "\n");
         Cooldowns cooldowns = cooldowns();
         UUID recent = UUID.randomUUID();
-        cooldowns.start(recent);
+        cooldowns.start(recent, "world");
         cooldowns.save(60);
         String saved = Files.readString(file());
         assertTrue(saved.contains(recent.toString()));

@@ -76,8 +76,11 @@ public final class SpotFinder {
     private static final int TELEPORT_MARGIN = 3;
     /** How many chunks in each direction are generated around a ready spot. */
     private static final int LAND_AROUND = 3;
-    /** Where on that land others can land, in chunks from the spot: as far apart as possible, but not at the edge. */
-    private static final int OTHERS_AT = 2;
+    /**
+     * Where on that land others can land, in chunks from the spot and not at the edge. The corners are first, because they
+     * are the farthest apart: the ones between them are only for groups that are larger than that.
+     */
+    private static final int[][] OTHERS_AT = {{-2, -2}, {2, 2}, {-2, 2}, {2, -2}, {-2, 0}, {2, 0}, {0, -2}, {0, 2}};
     /** They lie below others, so a search on the surface never lands in them. */
     private static final Set<String> CAVE_BIOMES = Set.of("lush_caves", "dripstone_caves", "deep_dark", "sulfur_caves");
     /** The air above it makes players sick. By name, because 1.21 does not have it. */
@@ -202,13 +205,11 @@ public final class SpotFinder {
         CompletableFuture<Void> generated = loadAround(spot, LAND_AROUND, false);
         List<Location> others = new ArrayList<>();
         if (!plugin.config().shareLand) return generated.thenApply(done -> new Land(spot, others));
-        for (int x : new int[]{-OTHERS_AT, OTHERS_AT}) {
-            for (int z : new int[]{-OTHERS_AT, OTHERS_AT}) {
-                generated = generated.thenCompose(done -> new Search(spot.getWorld(), rules, Area.of(spot.getWorld(), rules, null), false, false)
-                        .lookAt((spot.getBlockX() >> 4) + x, (spot.getBlockZ() >> 4) + z)).thenAccept(other -> {
-                            if (other != null) others.add(other);
-                        });
-            }
+        for (int[] at : OTHERS_AT) {
+            generated = generated.thenCompose(done -> new Search(spot.getWorld(), rules, Area.of(spot.getWorld(), rules, null), false, false)
+                    .lookAt((spot.getBlockX() >> 4) + at[0], (spot.getBlockZ() >> 4) + at[1])).thenAccept(other -> {
+                        if (other != null) others.add(other);
+                    });
         }
         return generated.handle((done, error) -> new Land(spot, others));
     }

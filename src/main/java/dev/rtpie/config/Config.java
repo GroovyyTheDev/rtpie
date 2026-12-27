@@ -25,8 +25,9 @@ import java.util.stream.Stream;
  */
 public final class Config {
 
-    private static final List<String> KEYS = List.of("defaults", "worlds", "groups", "per-world-permission", "ready-spots",
-            "share-land", "avoid-claims", "unsafe-blocks", "landing-protection", "cancel-delay-on", "first-join", "respawn", "sounds", "stats");
+    private static final List<String> KEYS = List.of("defaults", "worlds", "groups", "per-world-permission", "cooldown-per-world",
+            "menu-on-rtp", "ready-spots", "share-land", "avoid-claims", "unsafe-blocks", "landing-protection",
+            "cancel-delay-on", "first-join", "respawn", "sounds", "stats");
     private static final List<String> WORLD_KEYS = Stream.concat(Stream.of("enabled", "redirect"), Rules.KEYS.stream()).toList();
 
     private record WorldEntry(boolean enabled, String redirect, Rules rules) {
@@ -36,6 +37,9 @@ public final class Config {
     }
 
     public final boolean perWorldPermission;
+    public final boolean cooldownPerWorld;
+    /** Whether /rtp alone opens the menu. */
+    public final boolean menuOnRtp;
     /** How many spots are kept ready for every area, 0 for none. */
     public final int readySpots;
     public final boolean shareLand;
@@ -86,6 +90,9 @@ public final class Config {
         }
 
         perWorldPermission = reader.flag("per-world-permission", false);
+        // new servers have it on in their file, and those from before 1.4.0 stay as they were
+        cooldownPerWorld = reader.flag("cooldown-per-world", false);
+        menuOnRtp = reader.flag("menu-on-rtp", false);
         readySpots = reader.whole("ready-spots", 5, 0, 100);
         shareLand = reader.flag("share-land", true);
         avoidClaims = reader.flag("avoid-claims", true);

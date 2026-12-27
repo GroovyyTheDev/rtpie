@@ -25,6 +25,9 @@ import java.util.stream.Collectors;
 /** {@code /rtpie send|info|reset|reload}, for admins and command blocks. */
 public final class RTPieCommand implements TabExecutor {
 
+    /** More would fill the whole chat. */
+    private static final int MAX_PROBLEMS = 8;
+
     private final RTPiePlugin plugin;
 
     public RTPieCommand(RTPiePlugin plugin) {
@@ -46,10 +49,11 @@ public final class RTPieCommand implements TabExecutor {
     private void help(CommandSender sender) {
         line(sender, "RTPie", plugin.getPluginMeta().getVersion());
         line(sender, "/rtp [world] [biome]", "teleport to a random place");
+        line(sender, "/rtp menu", "choose where to go");
         line(sender, "/rtpie send <player> [world]", "teleport someone else, without delay, cooldown or cost");
         line(sender, "/rtpie info [world]", "what the settings work out to, and a test search");
         line(sender, "/rtpie reset <player>", "end someone's cooldown");
-        line(sender, "/rtpie reload", "read config.yml and messages.yml again");
+        line(sender, "/rtpie reload", "read the files again, and see what is wrong in them");
     }
 
     private void reload(CommandSender sender) {
@@ -57,10 +61,13 @@ public final class RTPieCommand implements TabExecutor {
             plugin.messages().send(sender, "reload-failed");
         } else if (plugin.problems().isEmpty()) {
             plugin.messages().send(sender, "reloaded");
+            return;
         } else {
-            plugin.messages().send(sender, "reloaded-with-problems", "count", String.valueOf(plugin.problems().size()),
-                    "problem", plugin.problems().getFirst());
+            plugin.messages().send(sender, "reloaded-problems", "count", String.valueOf(plugin.problems().size()));
         }
+        List<String> problems = plugin.problems();
+        for (String problem : problems.subList(0, Math.min(MAX_PROBLEMS, problems.size()))) plugin.messages().line(sender, "problem", "problem", problem);
+        if (problems.size() > MAX_PROBLEMS) plugin.messages().line(sender, "more-problems", "count", String.valueOf(problems.size() - MAX_PROBLEMS));
     }
 
     private void send(CommandSender sender, String[] args) {
@@ -115,7 +122,7 @@ public final class RTPieCommand implements TabExecutor {
         line(sender, "Area", plugin.finder().describeArea(world, search, at));
         if (!search.allowedBiomes().isEmpty()) line(sender, "Only in", names(search.allowedBiomes()));
         if (!search.blockedBiomes().isEmpty()) line(sender, "Never in", names(search.blockedBiomes()));
-        line(sender, "Players", "wait " + rules.delay() + "s, again after " + TimeFormat.format(rules.cooldown() * 1000L)
+        line(sender, "Players", "wait " + rules.delay() + "s, again after " + TimeFormat.format(rules.cooldown() * 1000L) + (plugin.config().cooldownPerWorld ? " in this world" : "")
                 + (rules.cost() > 0 ? ", pay " + RTPiePlugin.plain(rules.cost()) + (plugin.money() == null ? " (free: there is no economy)" : "") : "")
                 + (rules.freeFall() > 0 ? ", fall " + rules.freeFall() + " blocks" : ""));
         if (sender.hasPermission("rtpie.bypass.cooldown")) line(sender, "You", "skip the cooldown (rtpie.bypass.cooldown), players do not");

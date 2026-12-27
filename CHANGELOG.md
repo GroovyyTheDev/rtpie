@@ -1,9 +1,15 @@
 # Changelog
 
-## 1.3.0
+## 1.4.0
 
-- Groups that teleport at the same moment no longer wait for land to be generated: 20 players see where they are after half a second instead of half a minute. Everyone gets a place far from the others while there are ready spots. When they run out, players land on the same land, about 45 blocks apart, but only within 30 seconds after the first one. `share-land: false` turns that off
+- `/rtp menu`: players click where they want to go. Worlds and biomes are locked or unlocked by permission and show the cooldown that is left. The menus are written like those of DeluxeMenus, with your own items, clicks, slots and pages. `menu-on-rtp: true` opens it with `/rtp` too
+- Every world can have a cooldown of its own. New configs have that on. If you update, add `cooldown-per-world: true` to config.yml
+- `/rtpie reload` lists every mistake in the files in the chat, with the line if a file cannot be read
+- Groups that teleport at the same moment no longer wait for land to be generated: 20 players see where they are after half a second instead of half a minute. Everyone gets a place far from the others while there are ready spots. When they run out, up to nine players land on the same land, about 25 to 45 blocks apart, but only within 30 seconds after the first one. `share-land: false` turns that off
+- Large groups leave two per tick, so nobody else on the server feels it: with 20 players the longest tick is about half as long
 - The land around the first ready spots is generated before more spots are searched for
+- `rtpie.biome.<name>` is the permission for one biome
+- Colours of HTML (`<hotpink>`) and more ways to write old codes work in all texts
 
 ## 1.2.0
 

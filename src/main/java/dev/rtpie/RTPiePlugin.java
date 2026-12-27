@@ -3,9 +3,11 @@ package dev.rtpie;
 import dev.rtpie.command.RTPieCommand;
 import dev.rtpie.command.RtpCommand;
 import dev.rtpie.config.Config;
+import dev.rtpie.config.Rules;
 import dev.rtpie.hooks.Claims;
 import dev.rtpie.hooks.Money;
 import dev.rtpie.hooks.Placeholders;
+import dev.rtpie.menu.Menus;
 import dev.rtpie.search.SpotCache;
 import dev.rtpie.search.SpotFinder;
 import dev.rtpie.teleport.Cooldowns;
@@ -22,6 +24,7 @@ import org.bukkit.entity.Marker;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
+import org.yaml.snakeyaml.error.MarkedYAMLException;
 
 import java.io.File;
 import java.io.IOException;
@@ -34,6 +37,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -43,9 +47,10 @@ import java.util.stream.Stream;
 public class RTPiePlugin extends JavaPlugin {
 
     private static final Pattern TOP_LEVEL = Pattern.compile("^([\\w-]+):");
+    private static final String MONEY_MISSING = "config.yml: teleports cost money, but there is no Vault with an economy, so they are free";
 
     private volatile Config config = Config.builtIn();
-    /** What was wrong in config.yml when it was last read. */
+    /** What was wrong in the files when they were last read. */
     private List<String> problems = List.of();
     private Messages messages;
     private Cooldowns cooldowns;
@@ -53,6 +58,7 @@ public class RTPiePlugin extends JavaPlugin {
     private SpotFinder finder;
     private SpotCache cache;
     private Teleports teleports;
+    private Menus menus;
 
     @Override
     public void onEnable() {
@@ -62,6 +68,7 @@ public class RTPiePlugin extends JavaPlugin {
         finder = new SpotFinder(this, claims);
         cache = new SpotCache(this, finder, getDataPath().resolve("spots.txt"));
         teleports = new Teleports(this);
+        menus = new Menus(this);
 
         cooldowns.load();
         cache.load();
@@ -75,6 +82,7 @@ public class RTPiePlugin extends JavaPlugin {
         register("rtp", new RtpCommand(this));
         register("rtpie", new RTPieCommand(this));
         getServer().getPluginManager().registerEvents(new RTPieListener(this), this);
+        getServer().getPluginManager().registerEvents(menus, this);
         if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) new Placeholders(this).register();
         loadTables();
         new Stats(this, () -> config.stats, this::uses).start();
@@ -100,6 +108,7 @@ public class RTPiePlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (menus != null) menus.closeAll();
         if (cache != null) {
             cache.save();
             cache.stop();
@@ -108,14 +117,20 @@ public class RTPiePlugin extends JavaPlugin {
     }
 
     /**
-     * Reads config.yml and messages.yml.
+     * Reads config.yml, messages.yml and the menus.
      *
-     * @return false if one of them is not valid YAML. Nothing changes then, and the console says where the mistake is.
+     * @return false if one of them is not valid YAML. Nothing changes then, and {@link #problems} says where the mistake is.
      */
     public boolean reload() {
-        YamlConfiguration newConfig = read("config.yml");
-        YamlConfiguration newMessages = read("messages.yml");
-        if (newConfig == null || newMessages == null) return false;
+        List<String> broken = new ArrayList<>();
+        YamlConfiguration newConfig = read("config.yml", broken);
+        YamlConfiguration newMessages = read("messages.yml", broken);
+        Map<String, YamlConfiguration> newMenus = readMenus(broken);
+        if (newConfig == null || newMessages == null || !broken.isEmpty()) {
+            broken.forEach(getLogger()::severe);
+            this.problems = broken;
+            return false;
+        }
 
         List<String> problems = new ArrayList<>(repeated("config.yml"));
         config = new Config(newConfig, problems);
@@ -125,11 +140,13 @@ public class RTPiePlugin extends JavaPlugin {
                 problems.add("a setting names the world '" + world + "', which is not there at the moment");
             }
         }
-        problems.forEach(problem -> getLogger().warning("config.yml: " + problem));
+        problems.replaceAll(problem -> "config.yml: " + problem);
+        menus.use(newMenus, problems);
+        problems.forEach(getLogger()::warning);
         this.problems = problems;
         // the economy may start after this plugin
         Bukkit.getGlobalRegionScheduler().runDelayed(this, task -> {
-            if (config.hasCost() && money() == null) getLogger().warning("config.yml: teleports cost money, but there is no Vault with an economy, so they are free");
+            if (isMoneyMissing()) getLogger().warning(MONEY_MISSING);
         }, 20);
 
         for (World world : Bukkit.getWorlds()) {
@@ -163,7 +180,22 @@ public class RTPiePlugin extends JavaPlugin {
         }
     }
 
-    private @Nullable YamlConfiguration read(String name) {
+    private Map<String, YamlConfiguration> readMenus(List<String> broken) {
+        File folder = new File(getDataFolder(), "menus");
+        // the main one is always there, and the other one is only an example
+        if (!folder.exists()) saveResource("menus/biomes.yml", false);
+        Map<String, YamlConfiguration> read = new TreeMap<>();
+        read.put(Menus.MAIN, read("menus/" + Menus.MAIN + ".yml", broken));
+        String[] files = folder.list((where, name) -> name.endsWith(".yml"));
+        for (String file : files == null ? new String[0] : files) {
+            String name = file.substring(0, file.length() - ".yml".length()).toLowerCase(Locale.ROOT);
+            if (!read.containsKey(name)) read.put(name, read("menus/" + file, broken));
+        }
+        return read;
+    }
+
+    /** @param broken gets a line that says what is wrong if the file is not valid YAML */
+    private @Nullable YamlConfiguration read(String name, List<String> broken) {
         File file = new File(getDataFolder(), name);
         if (!file.exists()) saveResource(name, false);
         YamlConfiguration yaml = new YamlConfiguration();
@@ -172,9 +204,21 @@ public class RTPiePlugin extends JavaPlugin {
             yaml.load(file);
             return yaml;
         } catch (IOException | InvalidConfigurationException e) {
-            getLogger().severe(name + " cannot be read: " + e.getMessage());
+            broken.add(name + " cannot be read: " + reason(e));
             return null;
         }
+    }
+
+    /** The parser says it in up to ten lines, with a part of the file. */
+    private static String reason(Exception error) {
+        if (error.getCause() instanceof MarkedYAMLException yaml && yaml.getProblemMark() != null) {
+            return "line " + (yaml.getProblemMark().getLine() + 1) + ", " + yaml.getProblem();
+        }
+        return String.valueOf(error.getMessage());
+    }
+
+    private boolean isMoneyMissing() {
+        return config.hasCost() && money() == null;
     }
 
     /** For the statistics: which parts of the plugin this server needs. */
@@ -192,8 +236,9 @@ public class RTPiePlugin extends JavaPlugin {
         return config;
     }
 
+    /** What is wrong in the files, one line for each mistake. */
     public List<String> problems() {
-        return problems;
+        return isMoneyMissing() ? Stream.concat(problems.stream(), Stream.of(MONEY_MISSING)).toList() : problems;
     }
 
     public Messages messages() {
@@ -223,6 +268,15 @@ public class RTPiePlugin extends JavaPlugin {
 
     public Teleports teleports() {
         return teleports;
+    }
+
+    public Menus menus() {
+        return menus;
+    }
+
+    /** Milliseconds until the cooldown of a player ends. A world has its own if the owner wants that. */
+    public long cooldown(Player player, String world, Rules rules) {
+        return cooldowns.remaining(player.getUniqueId(), config.cooldownPerWorld ? world : null, rules.cooldown());
     }
 
     /** Why a search turned places down, the most common reason first: "12 wrong biome, 3 inside a claim". */

@@ -1,4 +1,5 @@
-# In MiniMessage: https://docs.papermc.io/adventure/minimessage/format. Old codes such as &7 and &#ff8800 work too.
+# In MiniMessage: https://docs.papermc.io/adventure/minimessage/format. Old codes such as &7 and &#ff8800, and the colour
+# names of HTML such as <hotpink> work too.
 # Leave a message empty to not send it.
 
 prefix: "<#33ccff>RTPie <dark_gray>» <gray>"
@@ -23,8 +24,10 @@ unknown-biome: "<red>There is no biome called <white><biome><red> to go to in <w
 players-only: "<red>Only players can do that. To teleport someone else, use /rtpie send <player>."
 
 reloaded: "Reloaded."
-reloaded-with-problems: "Reloaded, but config.yml has problems: <white><count><gray>. The console lists them all, the first is <white><problem>"
-reload-failed: "<red>Nothing was reloaded: a file has a mistake in it. The console says where."
+reloaded-problems: "Reloaded. Mistakes in the files: <white><count>"
+reload-failed: "<red>Nothing was reloaded, because of a mistake in a file:"
+problem: "<dark_gray>- <white><problem>"
+more-problems: "<gray>and <white><count><gray> more, which are in the console."
 player-not-found: "<red>There is no player called <white><player><red> here."
 sent-player: "Sending <white><player><gray>."
 cooldown-reset: "<white><player><gray> can teleport again."

@@ -160,7 +160,7 @@ public final class RTPieBench extends JavaPlugin implements Listener {
                     case "equals" -> self == args[0];
                     default -> null;
                 });
-        rtpie.cooldowns().start(id);
+        rtpie.cooldowns().start(id, "world");
         String placeholder = "%rtpie_cooldown%";
         String read = PlaceholderAPI.setPlaceholders(player, placeholder);
         if (read.startsWith("%")) throw new IllegalStateException("the placeholder does not work: " + read);
@@ -170,13 +170,13 @@ public final class RTPieBench extends JavaPlugin implements Listener {
     }
 
     private void cooldownSave() {
-        for (int i = 0; i < 10_000; i++) rtpie.cooldowns().start(new UUID(7, i));
+        for (int i = 0; i < 10_000; i++) rtpie.cooldowns().start(new UUID(7, i), "world");
         for (int i = 0; i < 5; i++) {
-            rtpie.cooldowns().start(new UUID(7, i));
+            rtpie.cooldowns().start(new UUID(7, i), "world");
             rtpie.cooldowns().save(60);
         }
         perOperation("saving 10,000 cooldowns", 10, () -> {
-            rtpie.cooldowns().start(new UUID(7, 1));
+            rtpie.cooldowns().start(new UUID(7, 1), "world");
             rtpie.cooldowns().save(60);
         });
     }
